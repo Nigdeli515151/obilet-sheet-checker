@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: obilet-sheet-checker
+    runtime: docker
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /health

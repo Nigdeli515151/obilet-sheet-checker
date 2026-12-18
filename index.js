@@ -1,4 +1,7 @@
-import { chromium } from "playwright";
+import { pathToFileURL } from "node:url";
+import { progress, scanKey } from "./runtime.js";
+import { isValidDateString } from "./journeys.js";
+import { remoteJourneys } from "./client.js";
 import { google } from "googleapis";
 
 const SHEET_ID = process.env.SHEET_ID;
@@ -17,13 +20,9 @@ const TRIGGER_USER_LABEL = process.env.TRIGGER_USER_LABEL;
 const NIGDE_ID = 398;
 const NIGDE_NAME = "Niğde";
 
-const RESPONSE_TIMEOUT_MS = 15000;
-const PAGE_TIMEOUT_MS = 45000;
 const MIN_ROUTE_INTERVAL_MS = 60_000;
 const SYNC_EVERY_N_UPDATES = 4;
-const OBILET_ORIGIN = "https://www.obilet.com";
-
-function getTomorrowDateTR() {
+export function getTomorrowDateTR() {
   const trNow = new Date(
     new Date().toLocaleString("en-US", { timeZone: "Europe/Istanbul" })
   );
@@ -35,17 +34,6 @@ function getTomorrowDateTR() {
   const d = String(trNow.getDate()).padStart(2, "0");
 
   return `${y}-${m}-${d}`;
-}
-
-function isValidDateString(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
-
-  const d = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return false;
-
-  const [y, m, day] = String(value).split("-").map(Number);
-
-  return d.getFullYear() === y && d.getMonth() + 1 === m && d.getDate() === day;
 }
 
 function resolveTargetDateTR() {
@@ -64,7 +52,7 @@ function parseGoogleCredentials() {
   return JSON.parse(raw);
 }
 
-async function getSheetsClient() {
+export async function getSheetsClient() {
   const credentials = parseGoogleCredentials();
   const auth = new google.auth.GoogleAuth({
     credentials,
@@ -73,7 +61,7 @@ async function getSheetsClient() {
   return google.sheets({ version: "v4", auth });
 }
 
-async function readRoutes(sheets) {
+export async function readRoutes(sheets) {
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: SHEET_ID,
     range: `${SHEET_INPUT_NAME}!A:D`
@@ -168,51 +156,10 @@ async function clearAndWriteRange(sheets, range, values) {
   });
 }
 
-function retryAfterTime(value, now = Date.now()) {
-  if (!value) return null;
-  const time = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
-  return Number.isFinite(time) && time >= now && time <= 8_640_000_000_000_000
-    ? new Date(time).toISOString() : null;
-}
-
-function checkResponse(response, stage) {
-  if (!response) throw new Error(`Obilet ${stage} | HTTP yaniti yok`);
-  const status = response.status();
-  if (status >= 200 && status < 300) return;
-  const waitUntil = status === 429 ? retryAfterTime(response.headers()["retry-after"]) : null;
-  const waitText = waitUntil ? ` | Retry-After: ${waitUntil}` : "";
-  throw new Error(`Obilet ${stage} | HTTP ${status}${waitText}`);
-}
-
-async function fetchJourneys(page, originId, destinationId, dateStr) {
-  const route = `${originId}-${destinationId}/${dateStr}`;
-  const dataPath = `/json/journeys/${route}`;
-  // Observe the normal search page's response; do not call the data URL separately.
-  const observed = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return url.origin === OBILET_ORIGIN && url.pathname === dataPath;
-  }, { timeout: PAGE_TIMEOUT_MS + RESPONSE_TIMEOUT_MS }).then(
-    response => ({ response }), error => ({ error })
-  );
-  const navigation = await page.goto(`${OBILET_ORIGIN}/seferler/${route}`, {
-    waitUntil: "domcontentloaded",
-    timeout: PAGE_TIMEOUT_MS
-  });
-  checkResponse(navigation, "arama sayfasi");
-  const { response, error } = await observed;
-  if (error) throw new Error(`Obilet sefer verisi | ${error.message}`);
-  checkResponse(response, "sefer verisi");
-  const payload = await response.json();
-  if (!Array.isArray(payload?.journeys)) {
-    throw new Error("Obilet sefer verisi beklenen bicimde gelmedi.");
-  }
-  return payload.journeys;
-}
-
-async function scanSequentially(jobs, runJob, sleep, interval = MIN_ROUTE_INTERVAL_MS) {
+async function scanSequentially(jobs, runJob, sleep, saved) {
   let completed = 0;
   for (const job of jobs) {
-    if (completed > 0) await sleep(interval);
+    if (completed > 0 && !saved(job)) await sleep(MIN_ROUTE_INTERVAL_MS);
     try {
       await runJob(job);
     } catch (error) {
@@ -261,7 +208,7 @@ function parseCityFilterList(raw) {
     .map(x => x.toLocaleLowerCase("tr-TR"));
 }
 
-function buildJobs(routes) {
+export function buildJobs(routes) {
   const cityFilterList = parseCityFilterList(TARGET_CITY);
   const useCityFilter = cityFilterList.length > 0;
   const citySet = new Set(cityFilterList);
@@ -401,7 +348,7 @@ function prependTriggerInfo(messages) {
   return messages.map((msg, i) => i === 0 ? `Baslatan: ${who}\n\n${msg}` : msg);
 }
 
-async function sendTelegramMessageTo(chatId, text) {
+export async function sendTelegramMessageTo(chatId, text) {
   if (!TELEGRAM_BOT_TOKEN || !chatId) {
     console.log("Telegram bilgileri eksik, mesaj gonderilmedi.");
     return;
@@ -410,12 +357,11 @@ async function sendTelegramMessageTo(chatId, text) {
   const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text })
+    body: JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true } })
   });
 
   if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`Telegram gonderim hatasi: ${res.status} ${txt}`);
+    throw new Error(`Telegram gonderim hatasi: ${res.status}`);
   }
 }
 
@@ -434,6 +380,7 @@ async function sendTelegramMessages(messages) {
 }
 
 async function main() {
+  if (process.env.GITHUB_ACTIONS !== "true") throw new Error("GitHub Actions kimliği gerekli.");
   if (!SHEET_ID) throw new Error("SHEET_ID eksik.");
 
   const sheets = await getSheetsClient();
@@ -447,6 +394,18 @@ async function main() {
     throw new Error("Kontrol edilecek aktif guzergah yok. Sehir filtresini ve Guzergahlar sayfasini kontrol edin.");
   }
 
+
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  let checkpoint;
+  try {
+    checkpoint = await progress(sheets, SHEET_ID, scanKey(tarih, jobs), process.env.RESUME !== "false");
+  } catch (error) {
+    const reason = error.message.startsWith("Obilet bekleme") ? error.message : "İlerleme sayfası açılamadı.";
+    await sendTelegramMessages([reason]);
+    process.exitCode = 2;
+    return;
+  }
+  let reused = 0;
   const debugMap = new Map();
   for (const j of jobs) {
     debugMap.set(j.queueIndex, [
@@ -497,7 +456,7 @@ async function main() {
     return writeChain;
   };
 
-  async function runJob(page, job) {
+  async function runJob(job) {
     const { queueIndex, routeName, routeId, referansFiyat, direction,
       originId, originName, destinationId, destinationName } = job;
     const routeLabel = `${originName} -> ${destinationName}`;
@@ -508,42 +467,58 @@ async function main() {
       await queueSync();
     };
     try {
-      const normalized = normalizeJourneys(await fetchJourneys(page, originId, destinationId, tarih));
-      for (const item of normalized) {
-        if (item.price < referansFiyat) {
-          resultRows.push([item.company, direction, routeLabel, tarih,
-            item.hour, item.price, sonKontrol]);
-        }
+      let record = checkpoint.load(queueIndex);
+      if (record) {
+        reused++;
+      } else {
+        const raw = await remoteJourneys(originId, destinationId, tarih);
+        const normalized = normalizeJourneys(raw);
+        record = {
+          time: getNowTR(), count: normalized.length,
+          items: normalized.filter(item => item.price < referansFiyat)
+            .map(({ company, price, hour }) => ({ company, price, hour }))
+        };
+        await checkpoint.save(queueIndex, record);
       }
-      await setDebug("OK", normalized.length);
+      for (const item of record.items) {
+        if (item.price < referansFiyat) resultRows.push([item.company, direction,
+          routeLabel, tarih, item.hour, item.price, record.time]);
+      }
+      await setDebug("OK " + record.time, record.count);
     } catch (error) {
-      await setDebug(`Hata | ${error.message}`);
-      throw error;
+      const message = /^(Obilet|Render) /.test(error.message) ? error.message.split("\n")[0] :
+        "Tarayıcı, bağlantı veya ilerleme kaydı hatası";
+      if (error.status === 429) {
+        await checkpoint.pause(error.waitUntil ? Date.parse(error.waitUntil) : Date.now() + 60000)
+          .catch(() => console.error("Bekleme süresi kaydedilemedi."));
+      }
+      await setDebug("Hata | " + message);
+      throw Object.assign(new Error(message), { temporary: error.temporary });
     }
   }
 
-  const browser = await chromium.launch({ headless: true });
-  let scan;
-  try {
-    const context = await browser.newContext({ locale: "tr-TR" });
-    const page = await context.newPage();
-    await queueSync(true);
-    scan = await scanSequentially(jobs, job => runJob(page, job),
-      ms => new Promise(resolve => setTimeout(resolve, ms)));
-  } finally {
-    await browser.close();
-  }
+  await queueSync(true);
+  const scan = await scanSequentially(jobs, runJob, sleep, job => checkpoint.load(job.queueIndex));
   await queueSync(true);
 
   if (scan.error) {
     const detail = `Tarama durduruldu. Kontrol: ${scan.completed}/${jobs.length}. ${scan.error.message}`;
     const notices = [detail + "\nÖnceki fiyat tablosu değiştirilmedi."];
+    if (scan.error.message === "Obilet HTTP 403") {
+      const job = jobs[scan.completed];
+      const base = "https://www.obilet.com/seferler/";
+      notices.push("Obilet erişimi reddetti. Tarayıcıda kontrol edebilirsiniz.\n" +
+        job.routeName + " · " + tarih + " · " + job.referansFiyat + " TL altı\n" +
+        "Gidiş " + base + NIGDE_ID + "-" + job.routeId + "/" + tarih + "\n" +
+        "Dönüş " + base + job.routeId + "-" + NIGDE_ID + "/" + tarih);
+    }
     try {
       await sendTelegramMessages(notices);
     } catch (error) {
       console.error(`Telegram durum bildirimi başarısız: ${error.message}`);
     }
-    throw new Error(detail);
+    process.exitCode = 2;
+    return;
   }
   if (sheetSyncFailed) {
     throw new Error("Sheets Debug sayfası yazılamadı. Sonuclar Telegram'a gonderilmedi.");
@@ -553,12 +528,15 @@ async function main() {
     ["Firma", "Yon", "Guzergah", "Tarih", "Saat", "Fiyat", "SonKontrol"],
     ...(resultRows.length ? resultRows : [["-", "-", "-", tarih, "-", "-", sonKontrol]])
   ]);
-  await sendTelegramMessages(buildTelegramMessages(resultRows, sonKontrol, tarih));
+  const messages = buildTelegramMessages(resultRows, sonKontrol, tarih);
+  if (reused) messages.unshift(reused + " yön için son bir saat içindeki kayıt kullanıldı. Saatler Sheets’te.");
+  await checkpoint.clear();
+  await sendTelegramMessages(messages);
 
   console.log("Tamamlandi.");
 }
 
-main().catch((err) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((err) => {
   const status = err?.response?.status;
   // Google client errors may contain request headers; do not dump their objects.
   console.error(`Kontrol basarisiz: ${status ? `HTTP ${status}` : (err?.message || "Bilinmeyen hata")}`);

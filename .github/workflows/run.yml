@@ -3,6 +3,10 @@ name: Obilet Sheet Check
 on:
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Telegram ve Sheets bağlantılarını kontrol edip ilk rotayı yazmadan sorgula
+        type: boolean
+        default: false
       target_date:
         description: "Istenen tarih (YYYY-MM-DD). Bos birakilirsa yarin kullanilir."
         required: false
@@ -24,6 +28,10 @@ concurrency:
   group: obilet-sheet-check
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   run-check:
     runs-on: ubuntu-latest
@@ -35,13 +43,10 @@ jobs:
       - name: Node kur
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Paketleri kur
-        run: npm install
-
-      - name: Playwright browser kur
-        run: npx playwright install --with-deps chromium
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Scripti calistir
         env:
@@ -53,4 +58,10 @@ jobs:
           TARGET_CITY: ${{ github.event.inputs.target_city }}
           TRIGGER_CHAT_ID: ${{ github.event.inputs.trigger_chat_id }}
           TRIGGER_USER_LABEL: ${{ github.event.inputs.trigger_user_label }}
-        run: npm start
+          VERIFY_ONLY: ${{ github.event.inputs.verify_only }}
+        run: |
+          if [[ "$VERIFY_ONLY" == "true" ]]; then
+            node verify.js
+          else
+            npm start
+          fi
