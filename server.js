@@ -1,107 +1,78 @@
 import http from "node:http";
-import { spawn } from "node:child_process";
-import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { isValidDateString, getSheetsClient, readRoutes, sendTelegramMessageTo } from "./index.js";
-import { requireCloud } from "./runtime.js";
+import { createRemoteJWKSet, jwtVerify } from "jose";
+import { browserSession, requireCloud, withRecovery } from "./runtime.js";
+import { fetchJourneys, isValidDateString } from "./journeys.js";
 
-export function parseCommand(text, today) {
-  const [cmd, date, ...cities] = text.trim().split(/\s+/);
-  if (cmd === "/liste") return { list: true };
-  if (!["/tara", "/devam"].includes(cmd)) return { help: true };
-  if (!isValidDateString(date) || date < today) return { invalid: true };
-  return { date, cities: cities.join(" "), resume: cmd === "/devam" };
-}
+const issuer = "https://token.actions.githubusercontent.com";
+const keys = createRemoteJWKSet(new URL(issuer + "/.well-known/jwks"));
+const audience = "https://obilet-sheet-checker.onrender.com";
+const repo = "Nigdeli515151/obilet-sheet-checker";
 
-export function authenticated(provided, expected) {
-  if (!expected || !provided || expected.length < 32) return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-async function handle(command, reply) {
-  if (command.help || command.invalid) {
-    await reply("Rotalar ve sınırlar için /liste\nÖrnek: /tara 2027-01-25 Ankara,İzmir\nTüm aktif rotalar için sadece tarih girin. Yarım kalan sorgu için aynı tarih ve şehirlerle /devam kullanın.");
-    return;
-  }
-  if (command.list) {
-    const lines = (await readRoutes(await getSheetsClient())).filter(r => r.aktif)
-      .map(r => "Niğde ⇄ " + r.varis + " · " + r.referansFiyat + " TL altı");
-    if (!lines.length) await reply("Aktif rota yok.");
-    for (let i=0; i<lines.length; i+=25) await reply(lines.slice(i,i+25).join("\n"));
-    return;
-  }
-  await reply("Gidiş ve dönüş taraması başlıyor. " + command.date);
-  const env = {...process.env, TARGET_DATE:command.date, TARGET_CITY:command.cities,
-    RESUME:String(command.resume), TRIGGER_CHAT_ID:"", TRIGGER_USER_LABEL:""};
-  delete env.WEBHOOK_SECRET;
-  const code = await new Promise((resolve,reject)=>{
-    const child=spawn(process.execPath,["index.js"],{env,stdio:"inherit"});
-    child.once("error",reject);
-    child.once("close",resolve);
+export async function authenticate(token, keySet=keys) {
+  const {payload:p} = await jwtVerify(token,keySet,{
+    algorithms:["RS256"], issuer, audience, maxTokenAge:"5m",
+    requiredClaims:["exp","iat","jti","repository_id","ref","workflow_ref","event_name"]
   });
-  if (code !== 0 && code !== 2) throw new Error("Tarama tamamlanamadı.");
+  const production=p.ref==="refs/heads/main" && p.event_name==="workflow_dispatch";
+  const check=p.ref==="refs/heads/codex/obilet-chrome" && p.event_name==="push";
+  if (p.repository_id!=="1214895172" || p.repository!==repo ||
+      p.workflow_ref!==repo+"/.github/workflows/run.yml@"+p.ref || !(production || check))
+    throw new Error("Unauthorized");
+  return p;
 }
 
-export function createBot(env, run=handle, send=sendTelegramMessageTo) {
-  const owner=env.TELEGRAM_CHAT_ID;
-  const reply=text=>send(owner,text);
-  let busy=false, last=-1;
+export function createScanner(auth=authenticate, session=browserSession("chromium"), read=fetchJourneys) {
+  let busy=false, until=0;
+  const seen=new Map();
   return http.createServer(async(req,res)=>{
-    if (req.method==="GET" && req.url==="/health") return res.end("ok");
-    if (req.method!=="POST" || req.url!=="/telegram" ||
-        !authenticated(req.headers["x-telegram-bot-api-secret-token"],env.WEBHOOK_SECRET)) {
-      res.writeHead(403).end();
-      return;
-    }
-    let update;
+    const send=(code,data)=>{
+      res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});
+      res.end(JSON.stringify(data));
+    };
+    if(req.method==="GET" && req.url==="/health") return send(200,{ok:true,mode:"oidc"});
+    if(req.method!=="POST" || req.url!=="/scan") return send(404,{});
+    let identity;
     try {
-      let body="";
-      req.setEncoding("utf8");
-      for await (const part of req) {
-        body+=part;
-        if (body.length>65536) return res.writeHead(413).end();
+      const token=req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+      if(!token) return send(401,{});
+      identity=await auth(token);
+    } catch {return send(401,{})}
+    for (const [id,expires] of seen) if(expires<Date.now()) seen.delete(id);
+    if(seen.has(identity.jti)) return send(401,{});
+    seen.set(identity.jti,identity.exp*1000);
+    let data;
+    try {
+      let input="";
+      for await(const chunk of req) {
+        input+=chunk;
+        if(input.length>512) return send(413,{});
       }
-      update=JSON.parse(body);
-    } catch { return res.writeHead(400).end(); }
-    res.end("ok");
-    const msg=update?.message;
-    if (!Number.isSafeInteger(update?.update_id) || update.update_id<=last ||
-        msg?.chat?.type!=="private" || String(msg.chat.id)!==owner ||
-        String(msg.from?.id)!==owner || typeof msg.text!=="string") return;
-    last=update.update_id;
-    if (busy) return reply("Tarama sürüyor.").catch(()=>{});
+      data=JSON.parse(input);
+    } catch {return send(400,{})}
+    const {from,to,date}=data||{};
+    if(![from,to].every(v=>typeof v==="string" && /^[1-9]\d{0,8}$/.test(v)) ||
+       ![from,to].includes("398") || from===to || typeof date!=="string" || !isValidDateString(date))
+      return send(400,{});
+    if(busy || Date.now()<until) return send(429,{waitUntil:new Date(Math.max(Date.now()+60000,until)).toISOString()});
     busy=true;
+    until=Date.now()+60000;
     try {
-      const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Istanbul"}).format(new Date());
-      await run(parseCommand(msg.text,today),reply);
-    } catch {
-      await reply("İşlem tamamlanamadı. Sheets bağlantısını ve seçili rotaları kontrol edin.").catch(()=>{});
-    } finally {busy=false;}
+      const journeys=await withRecovery(session,p=>read(p,from,to,date),ms=>new Promise(r=>setTimeout(r,ms)));
+      send(200,{journeys});
+    } catch(e) {
+      const status=[403,429,502,503,504].includes(e.status)?e.status:502;
+      if(status===429 && e.waitUntil) until=Math.max(until,Date.parse(e.waitUntil));
+      console.log("Sefer sorgusu tamamlanamadı", status, e.name);
+      send(status,{source:"obilet",waitUntil:e.waitUntil||null});
+    } finally {
+      await session.close();
+      busy=false;
+    }
   });
 }
 
-if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   requireCloud(process.env);
-  const service = configured(process.env) ? createBot(process.env) : pendingService();
-  service.listen(Number(process.env.PORT || 10000),"0.0.0.0");
-}
-
-export function configured(env) {
-  if (!/^[0-9]+$/.test(env.TELEGRAM_CHAT_ID || "") ||
-      !/^[a-zA-Z0-9_-]{32,256}$/.test(env.WEBHOOK_SECRET || "") ||
-      !env.SHEET_ID || !env.TELEGRAM_BOT_TOKEN) return false;
-  try {
-    const auth = JSON.parse(env.GOOGLE_CREDENTIALS_JSON);
-    return Boolean(auth?.client_email && auth.private_key);
-  } catch { return false; }
-}
-
-export function pendingService() {
-  console.log("Telegram ve Sheets ayarları bekleniyor. Tarama kapalı.");
-  return http.createServer((req,res)=>{
-    if (req.method === "GET" && req.url === "/health") return res.end("setup-pending");
-    res.writeHead(503).end();
-  });
+  createScanner().listen(Number(process.env.PORT||10000),"0.0.0.0");
 }

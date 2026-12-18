@@ -1,5 +1,5 @@
 *
 !package*.json
-!index.js
+!journeys.js
 !runtime.js
 !server.js

@@ -1,5 +1,7 @@
 import { pathToFileURL } from "node:url";
-import { browserSession, requireCloud, withRecovery, progress, scanKey } from "./runtime.js";
+import { progress, scanKey } from "./runtime.js";
+import { isValidDateString } from "./journeys.js";
+import { remoteJourneys } from "./client.js";
 import { google } from "googleapis";
 
 const SHEET_ID = process.env.SHEET_ID;
@@ -18,13 +20,9 @@ const TRIGGER_USER_LABEL = process.env.TRIGGER_USER_LABEL;
 const NIGDE_ID = 398;
 const NIGDE_NAME = "Niğde";
 
-const RESPONSE_TIMEOUT_MS = 15000;
-const PAGE_TIMEOUT_MS = 45000;
 const MIN_ROUTE_INTERVAL_MS = 60_000;
 const SYNC_EVERY_N_UPDATES = 4;
-const OBILET_ORIGIN = "https://www.obilet.com";
-
-function getTomorrowDateTR() {
+export function getTomorrowDateTR() {
   const trNow = new Date(
     new Date().toLocaleString("en-US", { timeZone: "Europe/Istanbul" })
   );
@@ -36,17 +34,6 @@ function getTomorrowDateTR() {
   const d = String(trNow.getDate()).padStart(2, "0");
 
   return `${y}-${m}-${d}`;
-}
-
-export function isValidDateString(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
-
-  const d = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return false;
-
-  const [y, m, day] = String(value).split("-").map(Number);
-
-  return d.getFullYear() === y && d.getMonth() + 1 === m && d.getDate() === day;
 }
 
 function resolveTargetDateTR() {
@@ -169,75 +156,6 @@ async function clearAndWriteRange(sheets, range, values) {
   });
 }
 
-function retryAfterTime(value, now = Date.now()) {
-  if (!value) return null;
-  const time = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
-  return Number.isFinite(time) && time >= now && time <= 8_640_000_000_000_000
-    ? new Date(time).toISOString() : null;
-}
-
-function checkResponse(response, stage) {
-  if (!response) throw new Error(`Obilet ${stage} | HTTP yaniti yok`);
-  const status = response.status();
-  if (status >= 200 && status < 300) return;
-  const waitUntil = status === 429 ? retryAfterTime(response.headers()["retry-after"]) : null;
-  const waitText = waitUntil ? ` | Retry-After: ${waitUntil}` : "";
-  throw Object.assign(new Error(`Obilet ${stage} | HTTP ${status}${waitText}`), { status, waitUntil });
-}
-
-export async function fetchJourneys(page, originId, destinationId, dateStr) {
-  if (![originId, destinationId].every(id => /^\d+$/.test(String(id)))) {
-    throw new Error("Obilet nokta numarasi gecersiz.");
-  }
-  const url = `${OBILET_ORIGIN}/seferler/${originId}-${destinationId}/${dateStr}`;
-  let documentResponse;
-  const track = response => {
-    if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
-      documentResponse = response;
-    }
-  };
-  page.on("response", track);
-  try {
-    const navigation = await page.goto(url, {
-      waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS
-    });
-    checkResponse(navigation, "arama sayfasi");
-    const cards = page.locator("#list li.journey");
-    try {
-      await cards.first().waitFor({ state: "attached", timeout: RESPONSE_TIMEOUT_MS });
-    } catch {
-      checkResponse(documentResponse || navigation, "arama sayfasi");
-      throw new Error("Obilet sefer listesi dogrulanamadi.");
-    }
-    checkResponse(documentResponse || navigation, "arama sayfasi");
-    if (page.url().split(/[?#]/)[0].replace(/\/$/, "") !== url) {
-      throw new Error("Obilet tarih veya guzergah degisti.");
-    }
-    const rows = await cards.evaluateAll(elements => elements.map(el => {
-      const text = selector => el.querySelector(selector)?.innerText.trim() || "";
-      return {
-        skip: el.matches(".next-day, .full"),
-        company: el.querySelector(".partner-logo")?.dataset.name?.trim(),
-        time: text(".main .departure"),
-        price: text(".main .price")
-      };
-    }));
-    if (!rows.length) throw new Error("Obilet sefer listesi bosaldi.");
-    return rows.filter(row => !row.skip).map(({ company, time, price }) => {
-      const amount = price.match(/^([0-9]+(?:\.[0-9]{3})*(?:,[0-9]{1,2})?)\s*(?:TL|₺)$/);
-      const value = amount && Number(amount[1].replaceAll(".", "").replace(",", "."));
-      if (!company || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) || !(value > 0)) {
-        throw new Error("Obilet sefer saati, firma veya fiyat okunamadi.");
-      }
-      return { "partner-name": company, journey: {
-        departure: `${dateStr}T${time}:00`, "internet-price": value
-      }};
-    });
-  } finally {
-    page.off("response", track);
-  }
-}
-
 async function scanSequentially(jobs, runJob, sleep, saved) {
   let completed = 0;
   for (const job of jobs) {
@@ -290,7 +208,7 @@ function parseCityFilterList(raw) {
     .map(x => x.toLocaleLowerCase("tr-TR"));
 }
 
-function buildJobs(routes) {
+export function buildJobs(routes) {
   const cityFilterList = parseCityFilterList(TARGET_CITY);
   const useCityFilter = cityFilterList.length > 0;
   const citySet = new Set(cityFilterList);
@@ -462,7 +380,7 @@ async function sendTelegramMessages(messages) {
 }
 
 async function main() {
-  requireCloud(process.env);
+  if (process.env.GITHUB_ACTIONS !== "true") throw new Error("GitHub Actions kimliği gerekli.");
   if (!SHEET_ID) throw new Error("SHEET_ID eksik.");
 
   const sheets = await getSheetsClient();
@@ -476,7 +394,7 @@ async function main() {
     throw new Error("Kontrol edilecek aktif guzergah yok. Sehir filtresini ve Guzergahlar sayfasini kontrol edin.");
   }
 
-  const session = browserSession(process.env.BROWSER_NAME || "chrome");
+
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   let checkpoint;
   try {
@@ -553,8 +471,7 @@ async function main() {
       if (record) {
         reused++;
       } else {
-        const raw = await withRecovery(session,
-          page => fetchJourneys(page, originId, destinationId, tarih), sleep);
+        const raw = await remoteJourneys(originId, destinationId, tarih);
         const normalized = normalizeJourneys(raw);
         record = {
           time: getNowTR(), count: normalized.length,
@@ -569,7 +486,7 @@ async function main() {
       }
       await setDebug("OK " + record.time, record.count);
     } catch (error) {
-      const message = error.message.startsWith("Obilet ") ? error.message.split("\n")[0] :
+      const message = /^(Obilet|Render) /.test(error.message) ? error.message.split("\n")[0] :
         "Tarayıcı, bağlantı veya ilerleme kaydı hatası";
       if (error.status === 429) {
         await checkpoint.pause(error.waitUntil ? Date.parse(error.waitUntil) : Date.now() + 60000)
@@ -580,13 +497,8 @@ async function main() {
     }
   }
 
-  let scan;
-  try {
-    await queueSync(true);
-    scan = await scanSequentially(jobs, runJob, sleep, job => checkpoint.load(job.queueIndex));
-  } finally {
-    await session.close();
-  }
+  await queueSync(true);
+  const scan = await scanSequentially(jobs, runJob, sleep, job => checkpoint.load(job.queueIndex));
   await queueSync(true);
 
   if (scan.error) {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { browserSession, withRecovery, requireCloud, progress, scanKey } from "./runtime.js";
-import { fetchJourneys } from "./index.js";
+import { fetchJourneys } from "./journeys.js";
 
 test("yerel ve kişisel sunucularda canlı tarama kapalı", () => {
   assert.throws(() => requireCloud({}));
@@ -69,34 +69,29 @@ for(const name of (process.env.TEST_BROWSERS||"").split(",").filter(Boolean)) {
     } finally {await session.close()}
   });
 }
-import { createBot, parseCommand } from "./server.js";
-test("özel sohbet, doğrulama ve tekrar engeli",async()=>{
-  const events=[];
-  const env={TELEGRAM_CHAT_ID:"42",WEBHOOK_SECRET:"x".repeat(40)};
-  const app=createBot(env, async c=>events.push(c), async()=>{});
-  await new Promise(resolve=>app.listen(0,"127.0.0.1",resolve));
-  try {
-    const call=async (id,token=env.WEBHOOK_SECRET)=>fetch("http://127.0.0.1:"+app.address().port+"/telegram",{
-      method:"POST",headers:{"x-telegram-bot-api-secret-token":token},
-      body:JSON.stringify({update_id:22,message:{chat:{id,type:"private"},from:{id},text:"/devam 2099-01-02 Ankara,İzmir"}})
-    });
-    assert.equal((await call(42,"fake")).status,403);
-    await call(7);
-    assert.equal(events.length,0);
-    await call(42);
-    await call(42);
-    assert.deepEqual(events,[{date:"2099-01-02",cities:"Ankara,İzmir",resume:true}]);
-    assert.equal(parseCommand("/tara 2027-02-29","2026-01-01").invalid,true);
-  } finally {app.close()}
-});
-import {configured,pendingService} from "./server.js";
-test("eksik ayarla yalnızca sağlık denetimi açık",async()=>{
-  assert.equal(configured({}),false);
-  const app=pendingService();
-  await new Promise(resolve=>app.listen(0,"127.0.0.1",resolve));
-  const url="http://127.0.0.1:"+app.address().port;
-  try {
-    assert.equal(await (await fetch(url+"/health")).text(),"setup-pending");
-    assert.equal((await fetch(url+"/telegram",{method:"POST"})).status,503);
-  } finally {app.close()}
+import {createScanner,authenticate} from "./server.js";
+import {generateKeyPair,SignJWT} from "jose";
+test("imzalı GitHub sorgusu, tek kullanımlık kimlik ve engel yanıtı",async()=>{
+ const {privateKey,publicKey}=await generateKeyPair("RS256");
+ const repo="Nigdeli515151/obilet-sheet-checker";
+ const ref="refs/heads/main";
+ const issue=(id,overrides={})=>new SignJWT({repository:repo,repository_id:"1214895172",ref,
+   workflow_ref:repo+"/.github/workflows/run.yml@"+ref,event_name:"workflow_dispatch",...overrides})
+   .setProtectedHeader({alg:"RS256"}).setIssuer("https://token.actions.githubusercontent.com")
+   .setAudience("https://obilet-sheet-checker.onrender.com").setIssuedAt().setExpirationTime("5m").setJti(id).sign(privateKey);
+ let count=0;
+ const app=createScanner(t=>authenticate(t,publicKey),{open:async()=>({}),close:async()=>{}},async()=>{
+   count++;throw Object.assign(new Error("HTTP 403"),{status:403});
+ });
+ await new Promise(r=>app.listen(0,"127.0.0.1",r));
+ const call=async token=>(await fetch("http://127.0.0.1:"+app.address().port+"/scan",{method:"POST",headers:{authorization:"Bearer "+token},body:JSON.stringify({from:"398",to:"356",date:"2030-01-01"})})).status;
+ try {
+   assert.equal(await call("bad"),401);
+   assert.equal(await call(await issue("1",{repository_id:"0"})),401);
+   assert.equal(await call(await issue("2",{event_name:"pull_request"})),401);
+   const valid=await issue("3");
+   assert.equal(await call(valid),403);
+   assert.equal(await call(valid),401);
+   assert.equal(count,1);
+ } finally {app.close()}
 });
