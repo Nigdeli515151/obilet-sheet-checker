@@ -89,3 +89,14 @@ test("özel sohbet, doğrulama ve tekrar engeli",async()=>{
     assert.equal(parseCommand("/tara 2027-02-29","2026-01-01").invalid,true);
   } finally {app.close()}
 });
+import {configured,pendingService} from "./server.js";
+test("eksik ayarla yalnızca sağlık denetimi açık",async()=>{
+  assert.equal(configured({}),false);
+  const app=pendingService();
+  await new Promise(resolve=>app.listen(0,"127.0.0.1",resolve));
+  const url="http://127.0.0.1:"+app.address().port;
+  try {
+    assert.equal(await (await fetch(url+"/health")).text(),"setup-pending");
+    assert.equal((await fetch(url+"/telegram",{method:"POST"})).status,503);
+  } finally {app.close()}
+});

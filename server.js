@@ -84,10 +84,24 @@ export function createBot(env, run=handle, send=sendTelegramMessageTo) {
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   requireCloud(process.env);
-  if (!/^[0-9]+$/.test(process.env.TELEGRAM_CHAT_ID || "") ||
-      !/^[a-zA-Z0-9_-]{32,256}$/.test(process.env.WEBHOOK_SECRET || "") ||
-      !process.env.SHEET_ID || !process.env.GOOGLE_CREDENTIALS_JSON || !process.env.TELEGRAM_BOT_TOKEN) {
-    throw new Error("Bot ayarları eksik veya geçersiz.");
-  }
-  createBot(process.env).listen(Number(process.env.PORT || 10000),"0.0.0.0");
+  const service = configured(process.env) ? createBot(process.env) : pendingService();
+  service.listen(Number(process.env.PORT || 10000),"0.0.0.0");
+}
+
+export function configured(env) {
+  if (!/^[0-9]+$/.test(env.TELEGRAM_CHAT_ID || "") ||
+      !/^[a-zA-Z0-9_-]{32,256}$/.test(env.WEBHOOK_SECRET || "") ||
+      !env.SHEET_ID || !env.TELEGRAM_BOT_TOKEN) return false;
+  try {
+    const auth = JSON.parse(env.GOOGLE_CREDENTIALS_JSON);
+    return Boolean(auth?.client_email && auth.private_key);
+  } catch { return false; }
+}
+
+export function pendingService() {
+  console.log("Telegram ve Sheets ayarları bekleniyor. Tarama kapalı.");
+  return http.createServer((req,res)=>{
+    if (req.method === "GET" && req.url === "/health") return res.end("setup-pending");
+    res.writeHead(503).end();
+  });
 }
