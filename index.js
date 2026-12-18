@@ -285,14 +285,36 @@ async function hardResetPageState(page) {
   } catch {}
 }
 
+function requireObiletAccess(status) {
+  if (status === 401 || status === 403 || status === 429) {
+    const error = new Error(`Obilet erisim siniri | HTTP ${status}`);
+    error.code = "OBILET_ACCESS_LIMIT";
+    throw error;
+  }
+}
+
+function observeJourneyJson(...args) {
+  // Install the rejection handler before navigation, which can outlast the listener.
+  return waitForJourneyJson(...args).then(
+    (value) => ({ value }),
+    (error) => ({ error })
+  );
+}
+
+function unwrapJourneyJson(outcome) {
+  if (outcome.error) throw outcome.error;
+  return outcome.value;
+}
+
 async function waitForJourneyJson(page, originId, destinationId, dateStr, timeoutMs) {
   const targetPart = `/json/journeys/${originId}-${destinationId}/${dateStr}`;
 
   const response = await page.waitForResponse(
-    (resp) => resp.url().includes(targetPart) && resp.status() === 200,
+    (resp) => resp.url().includes(targetPart) && [200, 401, 403, 429].includes(resp.status()),
     { timeout: timeoutMs }
   );
 
+  requireObiletAccess(response.status());
   const json = await response.json();
   const journeys = Array.isArray(json.journeys) ? json.journeys : [];
 
@@ -325,17 +347,20 @@ async function fetchJourneysRobust(page, context, originId, destinationId, dateS
   await hardResetPageState(page);
 
   logger("sayfa aciliyor");
-  const waitJsonPromise = waitForJourneyJson(page, originId, destinationId, dateStr, RESPONSE_TIMEOUT_MS);
+  const waitJsonPromise = observeJourneyJson(page, originId, destinationId, dateStr, RESPONSE_TIMEOUT_MS);
 
-  await page.goto(pageUrl, {
+  const navigation = await page.goto(pageUrl, {
     waitUntil: "domcontentloaded",
     timeout: PAGE_TIMEOUT_MS
   });
 
+  requireObiletAccess(navigation?.status());
+
   try {
-    const result = await waitJsonPromise;
+    const result = unwrapJourneyJson(await waitJsonPromise);
     return { pageUrl, jsonUrl: result.url, journeys: result.journeys, statusText: "OK" };
-  } catch {
+  } catch (error) {
+    if (!isRetryableError(error)) throw error;
     logger("ilk response bekleme basarisiz, ekstra bekleme");
   }
 
@@ -344,12 +369,14 @@ async function fetchJourneysRobust(page, context, originId, destinationId, dateS
   try {
     const lateResult = await waitForJourneyJson(page, originId, destinationId, dateStr, 8000);
     return { pageUrl, jsonUrl: lateResult.url, journeys: lateResult.journeys, statusText: "Gec geldi ama alindi" };
-  } catch {
+  } catch (error) {
+    if (!isRetryableError(error)) throw error;
     logger("gec response da gelmedi, sayfa ici fetch deneniyor");
   }
 
   const fallback = await pageFetchJson(page, originId, destinationId, dateStr);
 
+  requireObiletAccess(fallback.status);
   if (fallback.ok) {
     const parsed = JSON.parse(fallback.text);
     return {
@@ -374,16 +401,19 @@ async function fetchJourneysRobust(page, context, originId, destinationId, dateS
   try {
     await hardResetPageState(retryPage);
 
-    const retryWaitPromise = waitForJourneyJson(retryPage, originId, destinationId, dateStr, RESPONSE_TIMEOUT_MS);
-    await retryPage.goto(pageUrl, {
+    const retryWaitPromise = observeJourneyJson(retryPage, originId, destinationId, dateStr, RESPONSE_TIMEOUT_MS);
+    const retryNavigation = await retryPage.goto(pageUrl, {
       waitUntil: "domcontentloaded",
       timeout: PAGE_TIMEOUT_MS
     });
 
+    requireObiletAccess(retryNavigation?.status());
+
     try {
-      const retryResult = await retryWaitPromise;
+      const retryResult = unwrapJourneyJson(await retryWaitPromise);
       return { pageUrl, jsonUrl: retryResult.url, journeys: retryResult.journeys, statusText: "Yeniden denemede alindi" };
-    } catch {
+    } catch (error) {
+      if (!isRetryableError(error)) throw error;
       logger("yeni sekmede response bekleme basarisiz, fetch tekrar deneniyor");
     }
 
@@ -406,6 +436,7 @@ async function fetchJourneysRobust(page, context, originId, destinationId, dateS
       return { ok: res.ok, status: res.status, url: res.url, text };
     }, { originId, destinationId, dateStr });
 
+    requireObiletAccess(retryFallback.status);
     if (retryFallback.ok) {
       const retryParsed = JSON.parse(retryFallback.text);
       return {
@@ -416,7 +447,6 @@ async function fetchJourneysRobust(page, context, originId, destinationId, dateS
       };
     }
 
-    if (retryFallback.status === 403) throw new Error("Engellendi | HTTP 403");
     if (retryFallback.status === 404) throw new Error("Bulunamadi | HTTP 404");
     throw new Error(`JSON alinamadi | HTTP ${retryFallback.status}`);
   } finally {
@@ -434,6 +464,7 @@ async function fetchJourneysWithRetry(page, context, originId, destinationId, da
       logger(`deneme ${attempt} basarili`);
       return data;
     } catch (err) {
+      if (!isRetryableError(err)) throw err;
       lastError = err;
       logger(`deneme ${attempt} hata: ${String(err.message || err)}`);
       await page.waitForTimeout(randInt(5000, 9000));
@@ -471,8 +502,8 @@ function sortResultRows(rows, mode) {
   });
 }
 
-function isRetryableError() {
-  return true;
+function isRetryableError(error) {
+  return error?.code !== "OBILET_ACCESS_LIMIT";
 }
 
 function parseCityFilterList(raw) {
@@ -696,6 +727,9 @@ async function main() {
 
   const resultRows = [];
   const failedForSecondPass = [];
+  const failedJobs = new Set();
+  let accessLimited = false;
+  let sheetSyncFailed = false;
 
   let writeChain = Promise.resolve();
   let pendingSyncCounter = 0;
@@ -730,8 +764,15 @@ async function main() {
 
     pendingSyncCounter = 0;
 
-    writeChain = writeChain.then(syncSheets).catch((err) => {
-      console.error("Sheet sync hatasi:", err);
+    writeChain = writeChain.then(async () => {
+      try {
+        await syncSheets();
+        sheetSyncFailed = false;
+      } catch (error) {
+        sheetSyncFailed = true;
+        const status = error?.response?.status;
+        console.error(`Sheets cikti yazma hatasi${status ? ` | HTTP ${status}` : ""}`);
+      }
     });
 
     return writeChain;
@@ -785,6 +826,7 @@ async function main() {
         logger
       );
 
+      failedJobs.delete(queueIndex);
       const normalized = normalizeJourneys(journeys);
       await setDebug(`${statusText} | ${jsonUrl}`, normalized.length);
 
@@ -805,10 +847,12 @@ async function main() {
       sortResultRows(resultRows, sortMode);
       await queueSync(false);
     } catch (err) {
+      failedJobs.add(queueIndex);
+      if (!isRetryableError(err)) accessLimited = true;
       const message = String(err.message || err);
       await setDebug(`Hata | ${message}`, 0);
 
-      if (pass === 1 && isRetryableError()) {
+      if (pass === 1 && isRetryableError(err)) {
         failedForSecondPass.push({ ...job, pass: 2 });
       }
     }
@@ -831,7 +875,7 @@ async function main() {
         const currentIndex = cursor;
         cursor += 1;
 
-        if (currentIndex >= passJobs.length) return;
+        if (accessLimited || currentIndex >= passJobs.length) return;
 
         const job = passJobs[currentIndex];
         await runJob(workerId, workerState, job);
@@ -844,7 +888,7 @@ async function main() {
   await queueSync(true);
   await runPass(jobs);
 
-  if (failedForSecondPass.length > 0) {
+  if (!accessLimited && failedForSecondPass.length > 0) {
     const secondPassJobs = shuffleArray(failedForSecondPass);
 
     for (let i = 0; i < workerStates.length; i++) {
@@ -865,12 +909,26 @@ async function main() {
 
   await browser.close();
 
+  if (accessLimited) {
+    throw new Error("Obilet erisimi kisitladi. Tarama durduruldu; Sheets sonuclari eksik olabilir.");
+  }
+  if (failedJobs.size > 0) {
+    throw new Error(`Obilet taramasi eksik: ${failedJobs.size} guzergah/yon kontrol edilemedi. Debug sayfasina bakin.`);
+  }
+  if (sheetSyncFailed) {
+    throw new Error("Sheets sonuclari yazilamadi. Sonuclar Telegram'a gonderilmedi.");
+  }
+  if (!jobs.length) {
+    throw new Error("Kontrol edilecek aktif guzergah yok. Sehir filtresini ve Guzergahlar sayfasini kontrol edin.");
+  }
   await sendTelegramResultList(resultRows, sonKontrol, tarih);
 
   console.log("Tamamlandi.");
 }
 
 main().catch((err) => {
-  console.error(err);
+  const status = err?.response?.status;
+  // Google client errors may contain request headers; do not dump their objects.
+  console.error(`Kontrol basarisiz: ${status ? `HTTP ${status}` : (err?.message || "Bilinmeyen hata")}`);
   process.exit(1);
 });
