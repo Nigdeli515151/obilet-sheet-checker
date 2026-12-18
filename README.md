@@ -1,27 +1,21 @@
-# Obilet fiyat kontrolü
+# Niğde otobüs fiyat kontrolü
 
-Bu sürüm tek bir Render web servisinde çalışmak üzere hazırlandı. GitHub yalnızca kodu saklar. Yerel çalıştırma ve önizleme servisinde canlı tarama kapalıdır. Obilet erişimi garanti edilmez.
+Telegram komutunu alan mevcut uygulama GitHub Actions üzerinde run.yml iş akışını başlatır. GitHub, Guzergahlar sayfasındaki etkin rotaları okur. Her yön için Render'a yalnızca durak numaralarını ve gidiş tarihini gönderir. Render üzerindeki Chromium, Obilet seferlerini okur. Fiyat sınırı, sonuç tablosu ve Telegram bildirimleri GitHub tarafında kalır.
 
-## Kurulum
+## Ayarlar
 
-Ödeme yöntemi olmayan bir çalışma alanında yalnızca Free planını kullanın. Kart istenirse kurulumu durdurun. Ücretsiz hizmet uyuyabilir, aylık kota bittiğinde durabilir ve uzun taramalar kesilebilir. https://render.com/docs/free
+GitHub Actions gizli değerleri SHEET_ID, GOOGLE_CREDENTIALS_JSON, TELEGRAM_BOT_TOKEN ve TELEGRAM_CHAT_ID olarak kalır. Render bu değerleri kullanmaz. Mevcut Telegram webhook adresini değiştirmeyin.
 
-render.yaml tanımı Docker imajını kaynaktan derler. Otomatik dağıtım kapalıdır. Yalnızca Chromium imaja kurulur. Kaynak kodun desteklediği diğer tarayıcılar ayrı ayrı çevrimdışı denenebilir.
-
-Render ortam ayarlarına SHEET_ID, GOOGLE_CREDENTIALS_JSON (tek satır JSON), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (özel sohbetinizin pozitif sayısal kimliği) ve WEBHOOK_SECRET (rastgele 32–256 harf, rakam, tire veya alt çizgi) girilir. Değerler projeye eklenmez. Önce /health adresinin ok döndürdüğünü doğrulayın.
-
-Telegram botunun mevcut bağlantısını getWebhookInfo ile kontrol edin. Telegram tek bir webhook kullanır. Önceki bağlantı ve geri dönüş yolu belirlenmeden değiştirmeyin. Geçişte setWebhook ile HTTPS servisinin /telegram yolunu ve aynı WEBHOOK_SECRET değerini secret_token olarak kullanın. Önceki bot farklı komutlar veya kullanıcılar destekliyorsa bu sürüm bunların yerini otomatik olarak almaz.
+Render Free web servisi Dockerfile ile kurulur. /health durumu kimlik bilgisi gerektirmez. /scan sadece bu depodaki beklenen iş akışının imzalı GitHub kimliğini kabul eder. Hizmet adresi değişirse client.js ve server.js içindeki adresler birlikte güncellenmelidir. Otomatik dağıtım kapalıdır.
 
 ## Kullanım
 
-- /liste aktif güzergâhları ve fiyatları gösterir.
-- /tara 2027-01-25 Ankara,İzmir seçili şehirleri tarar. Şehir girilmezse tüm aktif rotalar kullanılır.
-- /devam 2027-01-25 Ankara,İzmir aynı liste ve tarihle bir saat içinde yarım kalan taramayı sürdürür. Yeni /tara baştan başlar.
+Mevcut Telegram menüsü veya GitHub Actions üzerinden tarih ve şehir seçilir. Boş tarih İstanbul saatine göre yarın, boş şehir listesi tüm etkin rotalar demektir. Gidiş ve dönüş aynı tarihte sorgulanır. Guzergahlar sekmesi A–D sütunları varış adı, Obilet nokta numarası, TL üst sınırı ve etkinlik işaretidir. Fiyatı sınıra eşit olan seferler dahil edilmez.
 
-Guzergahlar sekmesindeki A–D sütunları varış adı, Obilet nokta numarası, TL üst sınırı ve etkinlik işaretidir. Niğde çıkışlı gidiş ve dönüş aynı tarih ve üst sınırla değerlendirilir. Sınıra eşit biletler alınmaz. Debug ve Farkli_Fiyatlar mevcut çıktı sekmeleridir. _ObiletProgress_v1 gizli sekmesi geçici kayıt için ilk çalıştırmada eklenir.
+Debug ve Farkli_Fiyatlar mevcut çıktı sekmeleridir. Bir saat içinde aynı tarama yeniden başlatılırsa _ObiletProgress_v1 gizli sekmesinde kaydedilen tamamlanmış yönler kullanılır. Başarılı taramanın ardından geçici kayıt temizlenir.
 
-Bağlantı kopması, zaman aşımı, 502–504 ve tarayıcı çökmesinde en fazla iki ek deneme yapılır. 403 veya 429 yanıtında tarama durur. Yönler arasında 60 saniye beklenir. Eksik taramada eski sonuç tablosu korunur.
+403 ve 429 taramayı durdurur. Eksik taramada eski fiyat tablosu korunur. Geçici bağlantı hataları veya tarayıcı çökmesinde iki ek deneme yapılabilir. Ücretsiz servis boştayken uyuyabilir.
 
-## Test
+## Deneme
 
-Node.js 22 ile npm ci ve node --test check.test.js çalıştırın. TEST_BROWSERS değişkenine kurulu tarayıcıları virgülle ayırarak girin (chrome,msedge,chromium,firefox,webkit). Sayfa yanıtları test içinde üretilir. Gerçek Telegram, Sheets veya Obilet erişimi gerekmez.
+Node.js 22 ile npm ci ve node --test check.test.js çalıştırın. İsteğe bağlı TEST_BROWSERS değişkeni kurulu tarayıcıların listesidir. Testler gerçek hesaplara bağlanmaz. verify.js yalnızca yetkili GitHub iş akışı içinde Telegram ve Sheets bağlantılarını salt okunur kontrol eder ve ilk aktif rotayı sorgular.

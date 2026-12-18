@@ -1,6 +1,8 @@
 name: Obilet Sheet Check
 
 on:
+  push:
+    branches: [codex/obilet-chrome]
   workflow_dispatch:
     inputs:
       target_date:
@@ -54,4 +56,5 @@ jobs:
           TARGET_CITY: ${{ github.event.inputs.target_city }}
           TRIGGER_CHAT_ID: ${{ github.event.inputs.trigger_chat_id }}
           TRIGGER_USER_LABEL: ${{ github.event.inputs.trigger_user_label }}
-        run: npm start
+        run: node verify.js
+
