@@ -175,13 +175,13 @@ function retryAfterTime(value, now = Date.now()) {
     ? new Date(time).toISOString() : null;
 }
 
-function checkResponse(response) {
-  if (!response) throw new Error("Obilet HTTP yaniti yok.");
+function checkResponse(response, stage) {
+  if (!response) throw new Error(`Obilet ${stage} | HTTP yaniti yok`);
   const status = response.status();
   if (status >= 200 && status < 300) return;
   const waitUntil = status === 429 ? retryAfterTime(response.headers()["retry-after"]) : null;
   const waitText = waitUntil ? ` | Retry-After: ${waitUntil}` : "";
-  throw new Error(`Obilet HTTP ${status}${waitText}`);
+  throw new Error(`Obilet ${stage} | HTTP ${status}${waitText}`);
 }
 
 async function fetchJourneys(page, originId, destinationId, dateStr) {
@@ -198,10 +198,10 @@ async function fetchJourneys(page, originId, destinationId, dateStr) {
     waitUntil: "domcontentloaded",
     timeout: PAGE_TIMEOUT_MS
   });
-  checkResponse(navigation);
+  checkResponse(navigation, "arama sayfasi");
   const { response, error } = await observed;
-  if (error) throw error;
-  checkResponse(response);
+  if (error) throw new Error(`Obilet sefer verisi | ${error.message}`);
+  checkResponse(response, "sefer verisi");
   const payload = await response.json();
   if (!Array.isArray(payload?.journeys)) {
     throw new Error("Obilet sefer verisi beklenen bicimde gelmedi.");
