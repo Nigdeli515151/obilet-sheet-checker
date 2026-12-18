@@ -357,7 +357,7 @@ export async function sendTelegramMessageTo(chatId, text) {
   const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text })
+    body: JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true } })
   });
 
   if (!res.ok) {
@@ -504,6 +504,14 @@ async function main() {
   if (scan.error) {
     const detail = `Tarama durduruldu. Kontrol: ${scan.completed}/${jobs.length}. ${scan.error.message}`;
     const notices = [detail + "\nÖnceki fiyat tablosu değiştirilmedi."];
+    if (scan.error.message === "Obilet HTTP 403") {
+      const job = jobs[scan.completed];
+      const base = "https://www.obilet.com/seferler/";
+      notices.push("Obilet erişimi reddetti. Tarayıcıda kontrol edebilirsiniz.\n" +
+        job.routeName + " · " + tarih + " · " + job.referansFiyat + " TL altı\n" +
+        "Gidiş " + base + NIGDE_ID + "-" + job.routeId + "/" + tarih + "\n" +
+        "Dönüş " + base + job.routeId + "-" + NIGDE_ID + "/" + tarih);
+    }
     try {
       await sendTelegramMessages(notices);
     } catch (error) {
