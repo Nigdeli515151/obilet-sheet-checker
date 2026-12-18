@@ -40,8 +40,8 @@ jobs:
       - name: Paketleri kur
         run: npm install
 
-      - name: Playwright browser kur
-        run: npx playwright install --with-deps chromium
+      - name: Chrome ve sanal ekranı kontrol et
+        run: google-chrome --version && which xvfb-run
 
       - name: Scripti calistir
         env:
@@ -53,4 +53,4 @@ jobs:
           TARGET_CITY: ${{ github.event.inputs.target_city }}
           TRIGGER_CHAT_ID: ${{ github.event.inputs.trigger_chat_id }}
           TRIGGER_USER_LABEL: ${{ github.event.inputs.trigger_user_label }}
-        run: npm start
+        run: xvfb-run -a npm start

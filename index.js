@@ -185,28 +185,57 @@ function checkResponse(response, stage) {
 }
 
 async function fetchJourneys(page, originId, destinationId, dateStr) {
-  const route = `${originId}-${destinationId}/${dateStr}`;
-  const dataPath = `/json/journeys/${route}`;
-  // Observe the normal search page's response; do not call the data URL separately.
-  const observed = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return url.origin === OBILET_ORIGIN && url.pathname === dataPath;
-  }, { timeout: PAGE_TIMEOUT_MS + RESPONSE_TIMEOUT_MS }).then(
-    response => ({ response }), error => ({ error })
-  );
-  const navigation = await page.goto(`${OBILET_ORIGIN}/seferler/${route}`, {
-    waitUntil: "domcontentloaded",
-    timeout: PAGE_TIMEOUT_MS
-  });
-  checkResponse(navigation, "arama sayfasi");
-  const { response, error } = await observed;
-  if (error) throw new Error(`Obilet sefer verisi | ${error.message}`);
-  checkResponse(response, "sefer verisi");
-  const payload = await response.json();
-  if (!Array.isArray(payload?.journeys)) {
-    throw new Error("Obilet sefer verisi beklenen bicimde gelmedi.");
+  if (![originId, destinationId].every(id => /^\d+$/.test(String(id)))) {
+    throw new Error("Obilet nokta numarasi gecersiz.");
   }
-  return payload.journeys;
+  const url = `${OBILET_ORIGIN}/seferler/${originId}-${destinationId}/${dateStr}`;
+  let documentResponse;
+  const track = response => {
+    if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+      documentResponse = response;
+    }
+  };
+  page.on("response", track);
+  try {
+    const navigation = await page.goto(url, {
+      waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS
+    });
+    // Chrome bazen ilk belgeden sonra kendiliğinden yeni bir belge yükler.
+    if (navigation?.status() !== 403) checkResponse(navigation, "arama sayfasi");
+    const cards = page.locator("#list li.journey");
+    try {
+      await cards.first().waitFor({ state: "attached", timeout: RESPONSE_TIMEOUT_MS });
+    } catch {
+      checkResponse(documentResponse || navigation, "arama sayfasi");
+      throw new Error("Obilet sefer listesi dogrulanamadi.");
+    }
+    checkResponse(documentResponse || navigation, "arama sayfasi");
+    if (page.url().split(/[?#]/)[0].replace(/\/$/, "") !== url) {
+      throw new Error("Obilet tarih veya guzergah degisti.");
+    }
+    const rows = await cards.evaluateAll(elements => elements.map(el => {
+      const text = selector => el.querySelector(selector)?.innerText.trim() || "";
+      return {
+        skip: el.matches(".next-day, .full"),
+        company: el.querySelector(".partner-logo")?.dataset.name?.trim(),
+        time: text(".main .departure"),
+        price: text(".main .price")
+      };
+    }));
+    if (!rows.length) throw new Error("Obilet sefer listesi bosaldi.");
+    return rows.filter(row => !row.skip).map(({ company, time, price }) => {
+      const amount = price.match(/^([0-9]+(?:\.[0-9]{3})*(?:,[0-9]{1,2})?)\s*(?:TL|₺)$/);
+      const value = amount && Number(amount[1].replaceAll(".", "").replace(",", "."));
+      if (!company || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) || !(value > 0)) {
+        throw new Error("Obilet sefer saati, firma veya fiyat okunamadi.");
+      }
+      return { "partner-name": company, journey: {
+        departure: `${dateStr}T${time}:00`, "internet-price": value
+      }};
+    });
+  } finally {
+    page.off("response", track);
+  }
 }
 
 async function scanSequentially(jobs, runJob, sleep, interval = MIN_ROUTE_INTERVAL_MS) {
@@ -522,10 +551,10 @@ async function main() {
     }
   }
 
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ channel: "chrome", headless: false });
   let scan;
   try {
-    const context = await browser.newContext({ locale: "tr-TR" });
+    const context = await browser.newContext({ locale: "tr-TR", timezoneId: "Europe/Istanbul" });
     const page = await context.newPage();
     await queueSync(true);
     scan = await scanSequentially(jobs, job => runJob(page, job),
