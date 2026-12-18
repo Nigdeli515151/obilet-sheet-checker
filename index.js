@@ -17,23 +17,11 @@ const TRIGGER_USER_LABEL = process.env.TRIGGER_USER_LABEL;
 const NIGDE_ID = 398;
 const NIGDE_NAME = "Niğde";
 
-const CONCURRENCY = 3;
 const RESPONSE_TIMEOUT_MS = 15000;
 const PAGE_TIMEOUT_MS = 45000;
-const RETRY_COUNT = 2;
+const MIN_ROUTE_INTERVAL_MS = 60_000;
 const SYNC_EVERY_N_UPDATES = 4;
-
-const MIN_DELAY_MS = 12000;
-const MAX_DELAY_MS = 22000;
-
-const WORKER_START_STAGGER_MS = 15000;
-const CONTEXT_ROTATE_EVERY_JOBS = 3;
-
-const USER_AGENTS = [
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 13_6_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
-  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-];
+const OBILET_ORIGIN = "https://www.obilet.com";
 
 function getTomorrowDateTR() {
   const trNow = new Date(
@@ -68,24 +56,6 @@ function resolveTargetDateTR() {
 
 function getNowTR() {
   return new Date().toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" });
-}
-
-function randInt(min, max) {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
-}
-
-function shuffleArray(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-async function randomSleep(page, minMs = MIN_DELAY_MS, maxMs = MAX_DELAY_MS) {
-  const waitMs = randInt(minMs, maxMs);
-  await page.waitForTimeout(waitMs);
 }
 
 function parseGoogleCredentials() {
@@ -198,280 +168,59 @@ async function clearAndWriteRange(sheets, range, values) {
   });
 }
 
-async function createContextAndPage(browser, workerId) {
-  const context = await browser.newContext({
-    locale: "tr-TR",
-    userAgent: USER_AGENTS[workerId % USER_AGENTS.length],
-    serviceWorkers: "block"
-  });
-
-  const page = await context.newPage();
-  page.setDefaultTimeout(PAGE_TIMEOUT_MS);
-
-  await page.setExtraHTTPHeaders({
-    "Cache-Control": "no-cache, no-store, must-revalidate",
-    "Pragma": "no-cache",
-    "Expires": "0"
-  });
-
-  await page.route("**/*", async (route) => {
-    const req = route.request();
-    const type = req.resourceType();
-
-    if (type === "image" || type === "font" || type === "media") {
-      await route.abort();
-      return;
-    }
-
-    const headers = {
-      ...req.headers(),
-      "cache-control": "no-cache, no-store, must-revalidate",
-      "pragma": "no-cache",
-      "expires": "0"
-    };
-
-    await route.continue({ headers });
-  });
-
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Network.enable");
-  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
-
-  return { context, page, cdp };
+function retryAfterTime(value, now = Date.now()) {
+  if (!value) return null;
+  const time = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(time) && time >= now && time <= 8_640_000_000_000_000
+    ? new Date(time).toISOString() : null;
 }
 
-async function rotateWorkerResources(browser, workerState, workerId) {
-  if (workerState.page) {
-    try { await workerState.page.close(); } catch {}
-  }
-  if (workerState.context) {
-    try { await workerState.context.close(); } catch {}
-  }
-
-  const fresh = await createContextAndPage(browser, workerId);
-  workerState.context = fresh.context;
-  workerState.page = fresh.page;
-  workerState.cdp = fresh.cdp;
-  workerState.jobsSinceRotate = 0;
+function checkResponse(response) {
+  if (!response) throw new Error("Obilet HTTP yaniti yok.");
+  const status = response.status();
+  if (status >= 200 && status < 300) return;
+  const waitUntil = status === 429 ? retryAfterTime(response.headers()["retry-after"]) : null;
+  const waitText = waitUntil ? ` | Retry-After: ${waitUntil}` : "";
+  throw new Error(`Obilet HTTP ${status}${waitText}`);
 }
 
-async function hardResetPageState(page) {
-  try {
-    await page.goto("about:blank", { waitUntil: "load", timeout: 10000 });
-  } catch {}
-
-  try {
-    await page.evaluate(async () => {
-      try { localStorage.clear(); } catch {}
-      try { sessionStorage.clear(); } catch {}
-      try {
-        const keys = await caches.keys();
-        await Promise.all(keys.map(k => caches.delete(k)));
-      } catch {}
-      try {
-        if ("indexedDB" in window && indexedDB.databases) {
-          const dbs = await indexedDB.databases();
-          await Promise.all(
-            dbs.map(db => db.name).filter(Boolean).map(name => new Promise((resolve) => {
-              const req = indexedDB.deleteDatabase(name);
-              req.onsuccess = () => resolve(true);
-              req.onerror = () => resolve(false);
-              req.onblocked = () => resolve(false);
-            }))
-          );
-        }
-      } catch {}
-    });
-  } catch {}
-}
-
-function requireObiletAccess(status) {
-  if (status === 401 || status === 403 || status === 429) {
-    const error = new Error(`Obilet erisim siniri | HTTP ${status}`);
-    error.code = "OBILET_ACCESS_LIMIT";
-    throw error;
-  }
-}
-
-function observeJourneyJson(...args) {
-  // Install the rejection handler before navigation, which can outlast the listener.
-  return waitForJourneyJson(...args).then(
-    (value) => ({ value }),
-    (error) => ({ error })
+async function fetchJourneys(page, originId, destinationId, dateStr) {
+  const route = `${originId}-${destinationId}/${dateStr}`;
+  const dataPath = `/json/journeys/${route}`;
+  // Observe the normal search page's response; do not call the data URL separately.
+  const observed = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.origin === OBILET_ORIGIN && url.pathname === dataPath;
+  }, { timeout: PAGE_TIMEOUT_MS + RESPONSE_TIMEOUT_MS }).then(
+    response => ({ response }), error => ({ error })
   );
-}
-
-function unwrapJourneyJson(outcome) {
-  if (outcome.error) throw outcome.error;
-  return outcome.value;
-}
-
-async function waitForJourneyJson(page, originId, destinationId, dateStr, timeoutMs) {
-  const targetPart = `/json/journeys/${originId}-${destinationId}/${dateStr}`;
-
-  const response = await page.waitForResponse(
-    (resp) => resp.url().includes(targetPart) && [200, 401, 403, 429].includes(resp.status()),
-    { timeout: timeoutMs }
-  );
-
-  requireObiletAccess(response.status());
-  const json = await response.json();
-  const journeys = Array.isArray(json.journeys) ? json.journeys : [];
-
-  return { url: response.url(), journeys };
-}
-
-async function pageFetchJson(page, originId, destinationId, dateStr) {
-  return await page.evaluate(async ({ originId, destinationId, dateStr }) => {
-    const url = `/json/journeys/${originId}-${destinationId}/${dateStr}`;
-    const res = await fetch(url, {
-      method: "GET",
-      headers: {
-        "accept": "application/json, text/plain, */*",
-        "cache-control": "no-cache, no-store, must-revalidate",
-        "pragma": "no-cache"
-      },
-      credentials: "include",
-      cache: "no-store"
-    });
-
-    const text = await res.text();
-    return { ok: res.ok, status: res.status, url: res.url, text };
-  }, { originId, destinationId, dateStr });
-}
-
-async function fetchJourneysRobust(page, context, originId, destinationId, dateStr, logger) {
-  const cacheBust = `cb=${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const pageUrl = `https://www.obilet.com/seferler/${originId}-${destinationId}/${dateStr}?${cacheBust}`;
-
-  await hardResetPageState(page);
-
-  logger("sayfa aciliyor");
-  const waitJsonPromise = observeJourneyJson(page, originId, destinationId, dateStr, RESPONSE_TIMEOUT_MS);
-
-  const navigation = await page.goto(pageUrl, {
+  const navigation = await page.goto(`${OBILET_ORIGIN}/seferler/${route}`, {
     waitUntil: "domcontentloaded",
     timeout: PAGE_TIMEOUT_MS
   });
-
-  requireObiletAccess(navigation?.status());
-
-  try {
-    const result = unwrapJourneyJson(await waitJsonPromise);
-    return { pageUrl, jsonUrl: result.url, journeys: result.journeys, statusText: "OK" };
-  } catch (error) {
-    if (!isRetryableError(error)) throw error;
-    logger("ilk response bekleme basarisiz, ekstra bekleme");
+  checkResponse(navigation);
+  const { response, error } = await observed;
+  if (error) throw error;
+  checkResponse(response);
+  const payload = await response.json();
+  if (!Array.isArray(payload?.journeys)) {
+    throw new Error("Obilet sefer verisi beklenen bicimde gelmedi.");
   }
-
-  await page.waitForTimeout(6000);
-
-  try {
-    const lateResult = await waitForJourneyJson(page, originId, destinationId, dateStr, 8000);
-    return { pageUrl, jsonUrl: lateResult.url, journeys: lateResult.journeys, statusText: "Gec geldi ama alindi" };
-  } catch (error) {
-    if (!isRetryableError(error)) throw error;
-    logger("gec response da gelmedi, sayfa ici fetch deneniyor");
-  }
-
-  const fallback = await pageFetchJson(page, originId, destinationId, dateStr);
-
-  requireObiletAccess(fallback.status);
-  if (fallback.ok) {
-    const parsed = JSON.parse(fallback.text);
-    return {
-      pageUrl,
-      jsonUrl: fallback.url,
-      journeys: Array.isArray(parsed.journeys) ? parsed.journeys : [],
-      statusText: "Sayfa ici fetch ile alindi"
-    };
-  }
-
-  logger(`sayfa ici fetch basarisiz: HTTP ${fallback.status}, yeni sekme deneniyor`);
-
-  const retryPage = await context.newPage();
-  retryPage.setDefaultTimeout(PAGE_TIMEOUT_MS);
-
-  await retryPage.setExtraHTTPHeaders({
-    "Cache-Control": "no-cache, no-store, must-revalidate",
-    "Pragma": "no-cache",
-    "Expires": "0"
-  });
-
-  try {
-    await hardResetPageState(retryPage);
-
-    const retryWaitPromise = observeJourneyJson(retryPage, originId, destinationId, dateStr, RESPONSE_TIMEOUT_MS);
-    const retryNavigation = await retryPage.goto(pageUrl, {
-      waitUntil: "domcontentloaded",
-      timeout: PAGE_TIMEOUT_MS
-    });
-
-    requireObiletAccess(retryNavigation?.status());
-
-    try {
-      const retryResult = unwrapJourneyJson(await retryWaitPromise);
-      return { pageUrl, jsonUrl: retryResult.url, journeys: retryResult.journeys, statusText: "Yeniden denemede alindi" };
-    } catch (error) {
-      if (!isRetryableError(error)) throw error;
-      logger("yeni sekmede response bekleme basarisiz, fetch tekrar deneniyor");
-    }
-
-    await retryPage.waitForTimeout(5000);
-
-    const retryFallback = await retryPage.evaluate(async ({ originId, destinationId, dateStr }) => {
-      const url = `/json/journeys/${originId}-${destinationId}/${dateStr}`;
-      const res = await fetch(url, {
-        method: "GET",
-        headers: {
-          "accept": "application/json, text/plain, */*",
-          "cache-control": "no-cache, no-store, must-revalidate",
-          "pragma": "no-cache"
-        },
-        credentials: "include",
-        cache: "no-store"
-      });
-
-      const text = await res.text();
-      return { ok: res.ok, status: res.status, url: res.url, text };
-    }, { originId, destinationId, dateStr });
-
-    requireObiletAccess(retryFallback.status);
-    if (retryFallback.ok) {
-      const retryParsed = JSON.parse(retryFallback.text);
-      return {
-        pageUrl,
-        jsonUrl: retryFallback.url,
-        journeys: Array.isArray(retryParsed.journeys) ? retryParsed.journeys : [],
-        statusText: "Yeniden deneme sayfa ici fetch ile alindi"
-      };
-    }
-
-    if (retryFallback.status === 404) throw new Error("Bulunamadi | HTTP 404");
-    throw new Error(`JSON alinamadi | HTTP ${retryFallback.status}`);
-  } finally {
-    try { await retryPage.close(); } catch {}
-  }
+  return payload.journeys;
 }
 
-async function fetchJourneysWithRetry(page, context, originId, destinationId, dateStr, logger) {
-  let lastError = null;
-
-  for (let attempt = 1; attempt <= RETRY_COUNT; attempt++) {
+async function scanSequentially(jobs, runJob, sleep, interval = MIN_ROUTE_INTERVAL_MS) {
+  let completed = 0;
+  for (const job of jobs) {
+    if (completed > 0) await sleep(interval);
     try {
-      logger(`deneme ${attempt} basladi`);
-      const data = await fetchJourneysRobust(page, context, originId, destinationId, dateStr, logger);
-      logger(`deneme ${attempt} basarili`);
-      return data;
-    } catch (err) {
-      if (!isRetryableError(err)) throw err;
-      lastError = err;
-      logger(`deneme ${attempt} hata: ${String(err.message || err)}`);
-      await page.waitForTimeout(randInt(5000, 9000));
+      await runJob(job);
+    } catch (error) {
+      return { completed, error };
     }
+    completed++;
   }
-
-  throw lastError || new Error("Bilinmeyen hata");
+  return { completed, error: null };
 }
 
 function sortResultRows(rows, mode) {
@@ -500,10 +249,6 @@ function sortResultRows(rows, mode) {
     if (guzergah !== 0) return guzergah;
     return String(a[4]).localeCompare(String(b[4]));
   });
-}
-
-function isRetryableError(error) {
-  return error?.code !== "OBILET_ACCESS_LIMIT";
 }
 
 function parseCityFilterList(raw) {
@@ -563,7 +308,7 @@ function buildJobs(routes) {
     });
   }
 
-  return shuffleArray(jobs);
+  return jobs;
 }
 
 function groupRowsByCompany(rows) {
@@ -674,8 +419,7 @@ async function sendTelegramMessageTo(chatId, text) {
   }
 }
 
-async function sendTelegramResultList(resultRows, sonKontrol, tarih) {
-  let messages = buildTelegramMessages(resultRows, sonKontrol, tarih);
+async function sendTelegramMessages(messages) {
   messages = prependTriggerInfo(messages);
 
   const targets = new Set();
@@ -698,20 +442,10 @@ async function main() {
   const tarih = resolveTargetDateTR();
   const sonKontrol = getNowTR();
 
-  const browser = await chromium.launch({ headless: true });
-
-  const workerStates = [];
-  for (let i = 0; i < CONCURRENCY; i++) {
-    workerStates.push({
-      context: null,
-      page: null,
-      cdp: null,
-      jobsSinceRotate: 0
-    });
-    await rotateWorkerResources(browser, workerStates[i], i);
-  }
-
   const jobs = buildJobs(routes);
+  if (!jobs.length) {
+    throw new Error("Kontrol edilecek aktif guzergah yok. Sehir filtresini ve Guzergahlar sayfasini kontrol edin.");
+  }
 
   const debugMap = new Map();
   for (const j of jobs) {
@@ -721,16 +455,12 @@ async function main() {
       j.referansFiyat,
       `${j.direction} | ${j.originName} -> ${j.destinationName}`,
       0,
-      "Sirada | Tur 1"
+      "Sirada"
     ]);
   }
 
   const resultRows = [];
-  const failedForSecondPass = [];
-  const failedJobs = new Set();
-  let accessLimited = false;
   let sheetSyncFailed = false;
-
   let writeChain = Promise.resolve();
   let pendingSyncCounter = 0;
 
@@ -738,21 +468,10 @@ async function main() {
     const debugRows = Array.from(debugMap.entries())
       .sort((a, b) => a[0] - b[0])
       .map(([, row]) => row);
-
-    const debugValues = [
+    await clearAndWriteRange(sheets, `${SHEET_DEBUG_NAME}!A:Z`, [
       ["Varis", "VarisID", "ReferansFiyat", "YonGuzergah", "SeferSayisi", "Durum"],
       ...debugRows
-    ];
-
-    const resultValues = [
-      ["Firma", "Yon", "Guzergah", "Tarih", "Saat", "Fiyat", "SonKontrol"],
-      ...(resultRows.length
-        ? resultRows
-        : [["-", "-", "-", tarih, "-", "-", sonKontrol]])
-    ];
-
-    await clearAndWriteRange(sheets, `${SHEET_DEBUG_NAME}!A:Z`, debugValues);
-    await clearAndWriteRange(sheets, `${SHEET_OUTPUT_NAME}!A:Z`, resultValues);
+    ]);
   };
 
   const queueSync = (force = false) => {
@@ -778,150 +497,63 @@ async function main() {
     return writeChain;
   };
 
-  async function runJob(workerId, workerState, job) {
-    const {
-      queueIndex,
-      routeName,
-      routeId,
-      referansFiyat,
-      direction,
-      originId,
-      originName,
-      destinationId,
-      destinationName,
-      pass
-    } = job;
-
-    const logPrefix = `[worker ${workerId + 1}] tur ${pass} ${direction} ${originName} -> ${destinationName}`;
-
-    const setDebug = async (status, seferSayisi = 0) => {
-      debugMap.set(queueIndex, [
-        routeName,
-        routeId,
-        referansFiyat,
-        `${direction} | ${originName} -> ${destinationName}`,
-        seferSayisi,
-        `${status} | Tur ${pass}`
-      ]);
-      console.log(`${logPrefix} -> ${status}`);
-      await queueSync(false);
+  async function runJob(page, job) {
+    const { queueIndex, routeName, routeId, referansFiyat, direction,
+      originId, originName, destinationId, destinationName } = job;
+    const routeLabel = `${originName} -> ${destinationName}`;
+    const setDebug = async (status, count = 0) => {
+      debugMap.set(queueIndex, [routeName, routeId, referansFiyat,
+        `${direction} | ${routeLabel}`, count, status]);
+      console.log(`${direction} ${routeLabel} | ${status}`);
+      await queueSync();
     };
-
-    if (workerState.jobsSinceRotate >= CONTEXT_ROTATE_EVERY_JOBS) {
-      await setDebug("Context yenileniyor", 0);
-      await rotateWorkerResources(browser, workerState, workerId);
-      await workerState.page.waitForTimeout(randInt(5000, 9000));
-    }
-
     try {
-      await setDebug("Basladi", 0);
-
-      const logger = (msg) => console.log(`${logPrefix} -> ${msg}`);
-      const { jsonUrl, journeys, statusText } = await fetchJourneysWithRetry(
-        workerState.page,
-        workerState.context,
-        originId,
-        destinationId,
-        tarih,
-        logger
-      );
-
-      failedJobs.delete(queueIndex);
-      const normalized = normalizeJourneys(journeys);
-      await setDebug(`${statusText} | ${jsonUrl}`, normalized.length);
-
+      const normalized = normalizeJourneys(await fetchJourneys(page, originId, destinationId, tarih));
       for (const item of normalized) {
         if (item.price < referansFiyat) {
-          resultRows.push([
-            item.company,
-            direction,
-            `${originName} -> ${destinationName}`,
-            tarih,
-            item.hour,
-            item.price,
-            sonKontrol
-          ]);
+          resultRows.push([item.company, direction, routeLabel, tarih,
+            item.hour, item.price, sonKontrol]);
         }
       }
-
-      sortResultRows(resultRows, sortMode);
-      await queueSync(false);
-    } catch (err) {
-      failedJobs.add(queueIndex);
-      if (!isRetryableError(err)) accessLimited = true;
-      const message = String(err.message || err);
-      await setDebug(`Hata | ${message}`, 0);
-
-      if (pass === 1 && isRetryableError(err)) {
-        failedForSecondPass.push({ ...job, pass: 2 });
-      }
+      await setDebug("OK", normalized.length);
+    } catch (error) {
+      await setDebug(`Hata | ${error.message}`);
+      throw error;
     }
-
-    workerState.jobsSinceRotate += 1;
-    await randomSleep(workerState.page);
   }
 
-  async function runPass(passJobs) {
-    let cursor = 0;
-
-    async function worker(workerId) {
-      const workerState = workerStates[workerId];
-
-      if (workerId > 0) {
-        await workerState.page.waitForTimeout(WORKER_START_STAGGER_MS * workerId);
-      }
-
-      while (true) {
-        const currentIndex = cursor;
-        cursor += 1;
-
-        if (accessLimited || currentIndex >= passJobs.length) return;
-
-        const job = passJobs[currentIndex];
-        await runJob(workerId, workerState, job);
-      }
-    }
-
-    await Promise.all(Array.from({ length: CONCURRENCY }, (_, i) => worker(i)));
+  const browser = await chromium.launch({ headless: true });
+  let scan;
+  try {
+    const context = await browser.newContext({ locale: "tr-TR" });
+    const page = await context.newPage();
+    await queueSync(true);
+    scan = await scanSequentially(jobs, job => runJob(page, job),
+      ms => new Promise(resolve => setTimeout(resolve, ms)));
+  } finally {
+    await browser.close();
   }
-
   await queueSync(true);
-  await runPass(jobs);
 
-  if (!accessLimited && failedForSecondPass.length > 0) {
-    const secondPassJobs = shuffleArray(failedForSecondPass);
-
-    for (let i = 0; i < workerStates.length; i++) {
-      await rotateWorkerResources(browser, workerStates[i], i);
-      await workerStates[i].page.waitForTimeout(randInt(7000, 12000));
+  if (scan.error) {
+    const detail = `Tarama durduruldu. Kontrol: ${scan.completed}/${jobs.length}. ${scan.error.message}`;
+    const notices = [detail + "\nÖnceki fiyat tablosu değiştirilmedi."];
+    try {
+      await sendTelegramMessages(notices);
+    } catch (error) {
+      console.error(`Telegram durum bildirimi başarısız: ${error.message}`);
     }
-
-    await runPass(secondPassJobs);
-  }
-
-  await queueSync(true);
-  await writeChain;
-
-  for (const workerState of workerStates) {
-    try { await workerState.page.close(); } catch {}
-    try { await workerState.context.close(); } catch {}
-  }
-
-  await browser.close();
-
-  if (accessLimited) {
-    throw new Error("Obilet erisimi kisitladi. Tarama durduruldu; Sheets sonuclari eksik olabilir.");
-  }
-  if (failedJobs.size > 0) {
-    throw new Error(`Obilet taramasi eksik: ${failedJobs.size} guzergah/yon kontrol edilemedi. Debug sayfasina bakin.`);
+    throw new Error(detail);
   }
   if (sheetSyncFailed) {
-    throw new Error("Sheets sonuclari yazilamadi. Sonuclar Telegram'a gonderilmedi.");
+    throw new Error("Sheets Debug sayfası yazılamadı. Sonuclar Telegram'a gonderilmedi.");
   }
-  if (!jobs.length) {
-    throw new Error("Kontrol edilecek aktif guzergah yok. Sehir filtresini ve Guzergahlar sayfasini kontrol edin.");
-  }
-  await sendTelegramResultList(resultRows, sonKontrol, tarih);
+  sortResultRows(resultRows, sortMode);
+  await clearAndWriteRange(sheets, `${SHEET_OUTPUT_NAME}!A:Z`, [
+    ["Firma", "Yon", "Guzergah", "Tarih", "Saat", "Fiyat", "SonKontrol"],
+    ...(resultRows.length ? resultRows : [["-", "-", "-", tarih, "-", "-", sonKontrol]])
+  ]);
+  await sendTelegramMessages(buildTelegramMessages(resultRows, sonKontrol, tarih));
 
   console.log("Tamamlandi.");
 }
