@@ -18,8 +18,10 @@ export async function remoteJourneys(from,to,date) {
   const body=await response.json().catch(()=>({}));
   if(!response.ok) {
     const source=body.source==="obilet"?"Obilet":"Render";
-    throw Object.assign(new Error(source+" HTTP "+response.status),{
-      status:response.status,waitUntil:body.waitUntil
+    const reason=body.code==='WEB_PERMISSION_REQUIRED'?'Render yapilandirmasi: Obilet web veri kullanim izni gerekli.':
+      body.code==='API_NOT_CONFIGURED'?'Render yapilandirmasi: Obilet API entegrasyonu henuz hazir degil.':source+" HTTP "+response.status;
+    throw Object.assign(new Error(reason),{
+      status:response.status,waitUntil:body.waitUntil,code:body.code
     });
   }
   if(!Array.isArray(body.journeys)) throw new Error("Render yanıtı geçersiz.");

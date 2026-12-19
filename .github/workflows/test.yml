@@ -1,0 +1,30 @@
+name: Offline tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm test
+        env:
+          TEST_BROWSERS: chromium,firefox,webkit
+          HEADLESS: 'true'
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t obilet-test .
+      - run: docker run --rm --entrypoint node obilet-test --input-type=module -e "await import('./server.js')"
