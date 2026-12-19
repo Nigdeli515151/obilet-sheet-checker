@@ -4,12 +4,9 @@ const OBILET_ORIGIN = "https://www.obilet.com";
 
 export function isValidDateString(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
-
   const d = new Date(`${value}T00:00:00`);
   if (Number.isNaN(d.getTime())) return false;
-
   const [y, m, day] = String(value).split("-").map(Number);
-
   return d.getFullYear() === y && d.getMonth() + 1 === m && d.getDate() === day;
 }
 
@@ -24,7 +21,19 @@ function checkResponse(response, stage) {
   if (!response) throw new Error(`Obilet ${stage} | HTTP yaniti yok`);
   const status = response.status();
   if (status >= 200 && status < 300) return;
-  const waitUntil = status === 429 ? retryAfterTime(response.headers()["retry-after"]) : null;
+  const headers = response.headers();
+  console.error("OBILET_HTTP_DIAGNOSTIC", JSON.stringify({
+    stage,
+    status,
+    url: response.url().split(/[?#]/)[0],
+    server: headers["server"] || null,
+    cfRay: headers["cf-ray"] || null,
+    cfMitigated: headers["cf-mitigated"] || null,
+    cfCacheStatus: headers["cf-cache-status"] || null,
+    retryAfter: headers["retry-after"] || null,
+    contentType: headers["content-type"] || null
+  }));
+  const waitUntil = status === 429 ? retryAfterTime(headers["retry-after"]) : null;
   const waitText = waitUntil ? ` | Retry-After: ${waitUntil}` : "";
   throw Object.assign(new Error(`Obilet ${stage} | HTTP ${status}${waitText}`), { status, waitUntil });
 }
@@ -81,4 +90,3 @@ export async function fetchJourneys(page, originId, destinationId, dateStr) {
     page.off("response", track);
   }
 }
-
