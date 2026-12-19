@@ -7,12 +7,19 @@ import crypto from "node:crypto";
 const engines = new Map([
   ["chrome", [chromium, "chrome"]],
   ["edge", [chromium, "msedge"]],
+  ["msedge", [chromium, "msedge"]],
   ["chromium", [chromium, undefined]],
   ["firefox", [firefox, undefined]],
   ["webkit", [webkit, undefined]]
 ]);
 
 const activeProfiles = new Set();
+
+export function requireCloud(env) {
+  if (env.RENDER !== "true" || !env.RENDER_SERVICE_ID || env.IS_PULL_REQUEST === "true") {
+    throw new Error("Canlı sorgu yalnızca Render bulut servisinde çalışır.");
+  }
+}
 
 export function browserSession(name = "chromium", options = {}) {
 
@@ -130,7 +137,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function prepareDirectories() {
-
     await Promise.all([
       config.profileDir,
       config.logDir,
@@ -144,7 +150,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function log(level, message, details = {}) {
-
     const entry = {
       time: new Date().toISOString(),
       runId,
@@ -173,13 +178,11 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   function attachPageEvents(activePage) {
-
     if (attachedPages.has(activePage)) return;
 
     attachedPages.add(activePage);
 
     activePage.on("request", request => {
-
       statistics.requests++;
 
       if (config.networkLogging) {
@@ -190,7 +193,6 @@ export function browserSession(name = "chromium", options = {}) {
     });
 
     activePage.on("response", response => {
-
       statistics.responses++;
 
       if (config.networkLogging) {
@@ -202,7 +204,6 @@ export function browserSession(name = "chromium", options = {}) {
     });
 
     activePage.on("requestfailed", request => {
-
       statistics.failedRequests++;
 
       void log("warning", "İstek başarısız", {
@@ -212,7 +213,6 @@ export function browserSession(name = "chromium", options = {}) {
     });
 
     activePage.on("pageerror", error => {
-
       statistics.pageErrors++;
 
       void log("error", "Sayfa hatası", {
@@ -221,7 +221,6 @@ export function browserSession(name = "chromium", options = {}) {
     });
 
     activePage.on("crash", () => {
-
       statistics.crashes++;
 
       if (page === activePage) {
@@ -232,7 +231,6 @@ export function browserSession(name = "chromium", options = {}) {
     });
 
     activePage.on("close", () => {
-
       if (page === activePage) {
         page = undefined;
       }
@@ -240,7 +238,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function cleanup() {
-
     const currentProfile = profilePath;
 
     if (ownsProfile && currentProfile) {
@@ -267,16 +264,13 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function shutdown() {
-
     const currentContext = context;
 
     context = undefined;
     page = undefined;
 
     try {
-
       if (currentContext && tracing) {
-
         await currentContext.tracing.stop({
           path: path.join(
             config.traceDir,
@@ -286,9 +280,7 @@ export function browserSession(name = "chromium", options = {}) {
       }
 
       await currentContext?.close().catch(() => {});
-
     } finally {
-
       tracing = false;
 
       await cleanup();
@@ -296,18 +288,14 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function launch() {
-
     await prepareDirectories();
 
     if (config.sessionMode === "persistent") {
-
       profilePath = path.resolve(
         config.profileDir,
         `${name}-${profileKey}`
       );
-
     } else {
-
       profilePath = await fs.mkdtemp(
         path.join(
           path.resolve(config.profileDir),
@@ -317,7 +305,6 @@ export function browserSession(name = "chromium", options = {}) {
     }
 
     if (activeProfiles.has(profilePath)) {
-
       profilePath = undefined;
 
       throw new Error("Tarayıcı profili zaten kullanımda.");
@@ -329,7 +316,6 @@ export function browserSession(name = "chromium", options = {}) {
     const [engine, channel] = spec;
 
     try {
-
       context = await engine.launchPersistentContext(
         profilePath,
         {
@@ -393,7 +379,6 @@ export function browserSession(name = "chromium", options = {}) {
       const launchedContext = context;
 
       context.on("close", () => {
-
         if (context === launchedContext) {
           context = undefined;
           page = undefined;
@@ -402,7 +387,6 @@ export function browserSession(name = "chromium", options = {}) {
       });
 
       if (config.recordTrace) {
-
         await context.tracing.start({
           screenshots: true,
           snapshots: true,
@@ -428,9 +412,7 @@ export function browserSession(name = "chromium", options = {}) {
       });
 
       return page;
-
     } catch (error) {
-
       await shutdown();
 
       throw error;
@@ -438,7 +420,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function open() {
-
     if (closing) {
       await closing;
     }
@@ -448,29 +429,22 @@ export function browserSession(name = "chromium", options = {}) {
     }
 
     if (!opening) {
-
       opening = (async () => {
-
         if (context) {
-
           try {
-
             page = await context.newPage();
 
             attachPageEvents(page);
 
             return page;
-
           } catch {
             await shutdown();
           }
-
         } else if (profilePath) {
           await shutdown();
         }
 
         return launch();
-
       })().finally(() => {
         opening = undefined;
       });
@@ -480,11 +454,9 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function close() {
-
     if (closing) return closing;
 
     closing = (async () => {
-
       if (opening) {
         await opening.catch(() => {});
       }
@@ -492,7 +464,6 @@ export function browserSession(name = "chromium", options = {}) {
       await shutdown();
 
       await log("info", "Tarayıcı kapatıldı");
-
     })().finally(() => {
       closing = undefined;
     });
@@ -501,7 +472,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function restart() {
-
     statistics.restarts++;
 
     await close();
@@ -510,7 +480,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function goto(url, navigationOptions = {}) {
-
     const activePage = await open();
 
     return activePage.goto(url, {
@@ -521,7 +490,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function screenshot(filename) {
-
     const activePage = await open();
 
     const file = path.join(
@@ -540,21 +508,18 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function cookies() {
-
     await open();
 
     return context.cookies();
   }
 
   async function clearCookies() {
-
     await open();
 
     await context.clearCookies();
   }
 
   async function saveSession(filename) {
-
     await open();
 
     const file = path.join(
@@ -578,11 +543,9 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function fingerprint() {
-
     const activePage = await open();
 
     const result = await activePage.evaluate(async () => {
-
       const nav = navigator;
 
       let canvas = null;
@@ -592,9 +555,7 @@ export function browserSession(name = "chromium", options = {}) {
       let fonts = [];
 
       // Canvas analizi
-
       try {
-
         const element = document.createElement("canvas");
 
         element.width = 400;
@@ -619,13 +580,10 @@ export function browserSession(name = "chromium", options = {}) {
         ctx.fill();
 
         canvas = element.toDataURL();
-
       } catch {}
 
       // WebGL ve GPU analizi
-
       try {
-
         const element = document.createElement("canvas");
 
         const gl =
@@ -633,7 +591,6 @@ export function browserSession(name = "chromium", options = {}) {
           element.getContext("webgl");
 
         if (gl) {
-
           const debug = gl.getExtension(
             "WEBGL_debug_renderer_info"
           );
@@ -672,19 +629,15 @@ export function browserSession(name = "chromium", options = {}) {
             ).sort()
           };
         }
-
       } catch {}
 
       // AudioContext analizi
-
       try {
-
         const OfflineAudio =
           window.OfflineAudioContext ||
           window.webkitOfflineAudioContext;
 
         if (OfflineAudio) {
-
           const audioContext = new OfflineAudio(
             1,
             44100,
@@ -720,15 +673,11 @@ export function browserSession(name = "chromium", options = {}) {
             )
           };
         }
-
       } catch {}
 
       // Client Hints analizi
-
       try {
-
         if (nav.userAgentData) {
-
           clientHints =
             await nav.userAgentData.getHighEntropyValues([
               "architecture",
@@ -739,13 +688,10 @@ export function browserSession(name = "chromium", options = {}) {
               "fullVersionList"
             ]);
         }
-
       } catch {}
 
       // Font ölçüm analizi
-
       try {
-
         const candidates = [
           "Arial",
           "Verdana",
@@ -769,7 +715,6 @@ export function browserSession(name = "chromium", options = {}) {
         const sample = "mmmmmmmmmmWWWWW123456789";
 
         fonts = candidates.map(font => {
-
           ctx.font = "24px monospace";
 
           const baseline = ctx.measureText(sample).width;
@@ -782,11 +727,9 @@ export function browserSession(name = "chromium", options = {}) {
               ctx.measureText(sample).width !== baseline
           };
         });
-
       } catch {}
 
       return {
-
         browser: {
           userAgent: nav.userAgent,
           platform: nav.platform,
@@ -877,7 +820,6 @@ export function browserSession(name = "chromium", options = {}) {
     );
 
     return {
-
       runId,
 
       fingerprintId,
@@ -898,7 +840,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function exportFingerprint(filename) {
-
     const data = await fingerprint();
 
     const file = path.join(
@@ -918,7 +859,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   function status() {
-
     return {
       runId,
       browser: name,
@@ -942,7 +882,6 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function exportReport() {
-
     const data = {
       status: status(),
       fingerprint: await fingerprint()
@@ -975,5 +914,74 @@ export function browserSession(name = "chromium", options = {}) {
     exportFingerprint,
     exportReport,
     status
+  };
+}
+
+export async function withRecovery(session, read, sleep) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read(await session.open());
+    } catch (error) {
+      const msg = String(error.message);
+      const crash = /page crashed|target crashed|target page, context or browser has been closed|browser disconnected/i.test(msg);
+      const network = /ERR_(CONNECTION_RESET|CONNECTION_TIMED_OUT|NETWORK_CHANGED|TIMED_OUT)|NS_ERROR_NET_(RESET|TIMEOUT)|ECONNRESET|HTTP (502|503|504)\b/.test(msg);
+      if ([403, 429].includes(error.status) || /HTTP (403|429)\b/.test(msg)) throw error;
+      if (!(network || crash || error.name === "TimeoutError")) throw error;
+      if (attempt >= 2) throw Object.assign(error, { temporary: true });
+      if (crash) await session.close();
+      await sleep([15000, 45000][attempt]);
+    }
+  }
+}
+
+const title = "_ObiletProgress_v1";
+const marker = "obilet-sheet-checker:v1";
+export function scanKey(date, jobs) {
+  return crypto.createHash("sha256").update(JSON.stringify([date, jobs])).digest("hex");
+}
+
+export async function progress(sheets, spreadsheetId, key, resume) {
+  const api = sheets.spreadsheets;
+  const meta = await api.get({ spreadsheetId, fields: "sheets(properties(title))" });
+  const exists = meta.data.sheets.some(s => s.properties.title === title);
+  const update = (cells, values) => api.values.update({
+    spreadsheetId, range: title + "!" + cells, valueInputOption: "RAW", requestBody: { values }
+  });
+  let rows = [];
+  if (!exists) {
+    await api.batchUpdate({ spreadsheetId, requestBody: { requests: [
+      { addSheet: { properties: { title, hidden: true } } }
+    ] } });
+    await update("A1", [[marker]]);
+  } else {
+    const res = await api.values.get({ spreadsheetId, range: title + "!A:D", valueRenderOption: "UNFORMATTED_VALUE" });
+    rows = res.data.values || [];
+    if (rows[0]?.[0] !== marker) throw new Error("İlerleme sayfası başka amaçla kullanılıyor.");
+  }
+  const clear = () => api.values.clear({ spreadsheetId, range: title + "!A2:D" });
+  const now = Date.now();
+  if (rows[1]?.[2] > now) throw new Error("Obilet bekleme süresi devam ediyor. " + new Date(rows[1][2]).toISOString());
+  if (!resume || rows[1]?.[0] !== key || !(now - rows[1]?.[1] < 3600000)) {
+    await clear();
+    await update("A2:B2", [[key, now]]);
+    rows = [];
+  }
+  return {
+    load(i) {
+      const record = rows[i + 2];
+      if (record?.[0] !== key || record[1] !== i) return null;
+      try {
+        const data = JSON.parse(record[2]);
+        if (Number.isInteger(data.count) && typeof data.time === "string" &&
+            Array.isArray(data.items) && data.items.every(x => typeof x.company === "string" &&
+              Number.isFinite(x.price) && x.price > 0 && /^\d\d:\d\d$/.test(x.hour))) return data;
+      } catch {}
+      return null;
+    },
+    save(i, data) {
+      return update("A" + (i + 3) + ":C" + (i + 3), [[key, i, JSON.stringify(data)]]);
+    },
+    pause(until) { return update("C2", [[until]]); },
+    clear
   };
 }
