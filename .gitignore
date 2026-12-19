@@ -1,0 +1,14 @@
+node_modules/
+.env*
+*.key
+*credentials*.json
+!.env.example
+.npm-cache/
+.playwright/
+.patchright/
+browser-profiles/
+browser-reports/
+screenshots/
+reports/
+.tmp/
+*.log

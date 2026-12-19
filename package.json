@@ -1,0 +1,25 @@
+{
+  "name": "obilet-sheet-checker",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test check.test.js provider.test.js",
+    "probe": "node probe.js",
+    "server": "node server.js"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "googleapis": "^140.0.0",
+    "jose": "^6.3.1",
+    "patchright": "^1.66.1",
+    "playwright-extra": "^4.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2"
+  },
+  "devDependencies": {
+    "undici": "^8.14.1"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}
