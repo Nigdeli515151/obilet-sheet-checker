@@ -313,7 +313,6 @@ async function sendTelegramMessages(messages) {
   }
 }
 async function main() {
-  if (process.env.GITHUB_ACTIONS !== "true") throw new Error("GitHub Actions kimliği gerekli.");
   if (!SHEET_ID) throw new Error("SHEET_ID eksik.");
   const sheets = await getSheetsClient();
   const routes = await readRoutes(sheets);
