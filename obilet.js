@@ -44,13 +44,57 @@ export function parseJourneys(html,{from,to,date}) {
   });
 }
 
+function schemaError() {
+  return Object.assign(new Error('Obilet JSON sefer semasi dogrulanamadi.'),{status:502,code:'SCHEMA_UNVERIFIED'});
+}
+
+// Web yanitinda gozlenen saatler Turkiye yerel saatidir. Bilinmeyen saat
+// dilimini sessizce keserek yanlis gune/fiyata baglama.
+function localTimestamp(value) {
+  if (typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:\+03:00)?$/.test(value) || !isValidDateString(value.slice(0,10))) throw schemaError();
+  return value.slice(0,19);
+}
+
+export function parseJsonJourneys(data,{from,to,date}) {
+  const url=journeyUrl(from,to,date);
+  if (!data || !Array.isArray(data.journeys)) throw schemaError();
+  const rows=[];
+  for (const item of data.journeys) {
+    const j=item?.journey;
+    const departure=localTimestamp(j?.departure);
+    // Site ayni JSON yanitinda ertesi gun seferlerini de donduruyor.
+    if (departure.slice(0,10)!==date) continue;
+    if (j.kind!=='Bus' || !Number.isSafeInteger(item.id) || item.id<=0 ||
+        typeof item['partner-name']!=='string' || !item['partner-name'].trim() ||
+        typeof j['internet-price']!=='number' || !Number.isFinite(j['internet-price']) || j['internet-price']<=0 ||
+        j.currency!=='TRY') throw schemaError();
+    const available=item['available-seats'];
+    if (available!=null && (!Number.isInteger(available) || available<0)) throw schemaError();
+    if (available===0 || j['should-set-seats-to-zero']===true) continue;
+    const arrival=j.arrival==null?null:localTimestamp(j.arrival);
+    const duration=typeof j.duration==='string'?j.duration.match(/^(\d+):([0-5]\d):([0-5]\d)$/):null;
+    const text=v=>typeof v==='string' && v.trim()?v.trim():null;
+    const company=item['partner-name'].trim();
+    rows.push({'partner-name':company,journey:{departure,'internet-price':j['internet-price']},details:{
+      originId:String(from),destinationId:String(to),originCity:null,destinationCity:null,
+      originStation:text(j.origin),destinationStation:text(j.destination),company,journeyId:String(item.id),date,
+      departureTime:departure.slice(11,16),arrivalTime:arrival?.slice(11,16)||null,arrivalDate:arrival?.slice(0,10)||null,
+      durationMinutes:duration?Number(duration[1])*60+Number(duration[2])+Number(duration[3])/60:null,
+      durationEstimated:true,price:j['internet-price'],currency:j.currency,seatLayout:text(item['bus-type']),
+      availableSeats:available??null,features:Array.isArray(j.features)&&j.features.every(v=>typeof v==='string')?j.features:null,url
+    }});
+  }
+  return rows;
+}
+
 export function createProvider({mode=process.env.OBILET_PROVIDER || 'html', webAccess=process.env.OBILET_WEB_ACCESS_ALLOWED==='true', fetcher=fetch, sleep=ms=>new Promise(r=>setTimeout(r,ms))}={}) {
-  if (!['html','browser','api'].includes(mode)) throw new Error('OBILET_PROVIDER gecersiz.');
+  if (!['html','web-json','browser','api'].includes(mode)) throw new Error('OBILET_PROVIDER gecersiz.');
   let session;
   return {
     mode,
     async read(from,to,date) {
-      const url=journeyUrl(from,to,date);
+      const pageUrl=journeyUrl(from,to,date);
+      const url=mode==='web-json'?pageUrl.replace('/seferler/','/json/journeys/'):pageUrl;
       if (mode==='api') throw Object.assign(new Error('Obilet API/B2B yetkisi ve dogrulanmis entegrasyon sozlesmesi gerekli.'),{status:503,code:'API_NOT_CONFIGURED'});
       if (!webAccess) throw Object.assign(new Error('Obilet yazili web veri kullanim izni gerekli.'),{status:503,code:'WEB_PERMISSION_REQUIRED'});
       if (mode==='browser') {
@@ -66,7 +110,8 @@ export function createProvider({mode=process.env.OBILET_PROVIDER || 'html', webA
       return withRecovery({open:async()=>null,close:async()=>{}},async()=>{
         let response, html;
         try {
-          response=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(30000),headers:{accept:'text/html'}});
+          response=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(30000),
+            ...(mode==='web-json'?{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:'{}'}:{headers:{accept:'text/html'}})});
           html=await boundedText(response);
         } catch(error) {
           const code=networkCode(error);
@@ -75,8 +120,15 @@ export function createProvider({mode=process.env.OBILET_PROVIDER || 'html', webA
           throw failure;
         }
         const diagnostic=inspectHttp(response.status,Object.fromEntries(response.headers),html);
+        if (mode==='web-json') Object.assign(diagnostic,{method:'POST',path:new URL(url).pathname});
         assertResponse(diagnostic);
         if (response.url && response.url!==url) throw new Error('Obilet tarih veya guzergah degisti.');
+        if (mode==='web-json') {
+          if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')||'')) throw schemaError();
+          let data;
+          try {data=JSON.parse(html);} catch {throw schemaError();}
+          return parseJsonJourneys(data,{from,to,date});
+        }
         return parseJourneys(html,{from,to,date});
       },sleep);
     },

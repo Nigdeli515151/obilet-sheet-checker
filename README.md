@@ -16,6 +16,27 @@ Obilet'in [kullanım koşulları](https://www.obilet.com/otobus-kullanim-sartlar
 
 Resmî API çalışması için Obilet'ten yetkili base URL, sürüm, kimlik doğrulama ve oturum sözleşmesi, lokasyon/sefer endpoint'leri, alan şeması, hata kodları, kota ve veri saklama izinleri alınmalıdır. Web sitesinin gözlenen dahili JSON adresi resmî partner API değildir; doğrudan çağıran bir adaptör eklenmedi.
 
+## Web JSON sağlayıcısı
+
+`OBILET_PROVIDER=web-json` ve izin varsa `OBILET_WEB_ACCESS_ALLOWED=true` ile seçilir.
+19 Aralık 2026 tarihinde Chrome Network ve Console'da doğrulanan istek:
+`POST https://www.obilet.com/json/journeys/393-349/2026-12-20`,
+`Content-Type: application/json`, gövde `{}`. Console sonucu 200 / 598 ms / 44 kayıt.
+Bu sitenin web uç noktasıdır; belgelenmiş resmî B2B API değildir. Tarayıcı başarısı
+Render erişimini kanıtlamaz. API modu ayrı kalır ve doküman gelene kadar kapalıdır.
+
+Yanıttaki `journeys` dizisi istenen **kalkış günü** ile filtrelenir; ertesi gün
+kalkan kayıtlar atılır, ertesi güne varan doğru seferler korunur. Gözlenen Türkiye
+yerel saatleri (ve açık +03:00) kabul edilir; bilinmeyen saat biçimi hata verir.
+Firma, fiyat, otogar, sefer ID, varış günü/saati, süre, boş koltuk, koltuk düzeni ve
+özellikler `details` alanına alınır. Şehir adları kaynakta doğrulanmadığından null
+kalır. Para birimi TRY olmalıdır; mevcut Sheets akışında yabancı para TL sayılmaz.
+Boş dizi geçerli sonuçtur; eksik/bozuk şema boş başarıya çevrilmez.
+
+Doğrudan Node Fetch kullanılır; kullanıcı tarayıcısının cookie/token bilgileri
+aktarılmaz. 403/challenge/429 durumunda tarayıcıya veya başka istemciye geçilmez.
+Render'daki canlı sonuç ayrıca raporlanır; varsayılan sağlayıcı HTML olarak kalır.
+
 ## Dosyalar ve akış
 
 - `index.js`, `client.js`, `verify.js`, `.github/workflows/run.yml`: mevcut Sheets/Telegram iş akışı ve GitHub OIDC istemcisi.
