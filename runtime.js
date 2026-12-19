@@ -1,8 +1,8 @@
 import { chromium, firefox, webkit } from "playwright";
 import fs from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
 import crypto from "node:crypto";
+import os from "node:os";
 
 const engines = new Map([
   ["chrome", [chromium, "chrome"]],
@@ -13,7 +13,8 @@ const engines = new Map([
   ["webkit", [webkit, undefined]]
 ]);
 
-const activeProfiles = new Set();
+const sleep = ms =>
+  new Promise(resolve => setTimeout(resolve, ms));
 
 export function requireCloud(env) {
   if (env.RENDER !== "true" || !env.RENDER_SERVICE_ID || env.IS_PULL_REQUEST === "true") {
@@ -21,8 +22,10 @@ export function requireCloud(env) {
   }
 }
 
-export function browserSession(name = "chromium", options = {}) {
-
+export function browserSession(
+  name = "chromium",
+  options = {}
+) {
   name = String(name).toLowerCase();
 
   const spec = engines.get(name);
@@ -31,24 +34,10 @@ export function browserSession(name = "chromium", options = {}) {
     throw new Error(`Desteklenmeyen tarayıcı: ${name}`);
   }
 
-  const isGitHub = process.env.GITHUB_ACTIONS === "true";
-  const isRender = process.env.RENDER === "true";
-
   const config = {
-    sessionMode: process.env.BROWSER_SESSION_MODE || "fresh",
-
-    profileId: "default",
-
-    profileDir: "./browser-profiles",
-    logDir: "./browser-logs",
-    screenshotDir: "./screenshots",
-    videoDir: "./videos",
-    traceDir: "./traces",
-    reportDir: "./browser-reports",
-
     headless:
-      isGitHub ||
-      isRender ||
+      process.env.GITHUB_ACTIONS === "true" ||
+      process.env.RENDER === "true" ||
       process.env.HEADLESS === "true",
 
     locale: "tr-TR",
@@ -57,27 +46,22 @@ export function browserSession(name = "chromium", options = {}) {
     width: 1366,
     height: 768,
 
-    deviceScaleFactor: 1,
-    colorScheme: "light",
-    reducedMotion: "no-preference",
-
     timeout: 60000,
     navigationTimeout: 90000,
 
+    maxRetries: 3,
+    retryDelay: 5000,
+    maxRetryWait: 60000,
+
+    sessionMode:
+      process.env.BROWSER_SESSION_MODE || "fresh",
+
+    profileId: "default",
+    profileDir: "./browser-profiles",
+    reportDir: "./browser-reports",
+    screenshotDir: "./screenshots",
+
     proxy: undefined,
-    geolocation: undefined,
-    permissions: [],
-
-    recordVideo: false,
-    recordTrace: false,
-
-    networkLogging: false,
-    consoleLogging: true,
-
-    acceptDownloads: true,
-    ignoreHTTPSErrors: false,
-
-    cleanupProfile: true,
 
     ...options
   };
@@ -88,37 +72,21 @@ export function browserSession(name = "chromium", options = {}) {
 
   const runId = crypto.randomUUID();
 
-  const profileKey = crypto
-    .createHash("sha256")
-    .update(`${name}:${config.profileId}`)
-    .digest("hex")
-    .slice(0, 24);
-
-  let profilePath;
   let context;
   let page;
+  let profilePath;
   let opening;
   let closing;
-  let tracing = false;
-  let ownsProfile = false;
+  let lastResult = null;
 
-  const attachedPages = new WeakSet();
-
-  const statistics = {
-    startedAt: null,
+  const stats = {
     requests: 0,
     responses: 0,
     failedRequests: 0,
-    pageErrors: 0,
-    crashes: 0,
-    restarts: 0
+    blockedRequests: 0,
+    retries: 0,
+    crashes: 0
   };
-
-  function timestamp() {
-    return new Date()
-      .toISOString()
-      .replace(/[:.]/g, "-");
-  }
 
   function hash(value) {
     return crypto
@@ -136,21 +104,18 @@ export function browserSession(name = "chromium", options = {}) {
     }
   }
 
-  async function prepareDirectories() {
+  async function prepare() {
     await Promise.all([
       config.profileDir,
-      config.logDir,
-      config.screenshotDir,
-      config.videoDir,
-      config.traceDir,
-      config.reportDir
+      config.reportDir,
+      config.screenshotDir
     ].map(dir =>
       fs.mkdir(dir, { recursive: true })
     ));
   }
 
   async function log(level, message, details = {}) {
-    const entry = {
+    const data = {
       time: new Date().toISOString(),
       runId,
       browser: name,
@@ -159,75 +124,41 @@ export function browserSession(name = "chromium", options = {}) {
       details
     };
 
-    try {
-      await fs.mkdir(config.logDir, {
-        recursive: true
-      });
+    console.log(JSON.stringify(data));
 
-      await fs.appendFile(
-        path.join(config.logDir, `${runId}.jsonl`),
-        JSON.stringify(entry) + "\n"
-      );
-    } catch (error) {
-      console.warn("Log hatası:", error.message);
-    }
+    await fs.mkdir(config.reportDir, {
+      recursive: true
+    });
 
-    if (config.consoleLogging) {
-      console.log(`[${level.toUpperCase()}] ${message}`);
-    }
+    await fs.appendFile(
+      path.join(config.reportDir, `${runId}.jsonl`),
+      JSON.stringify(data) + "\n"
+    ).catch(() => {});
   }
 
-  function attachPageEvents(activePage) {
-    if (attachedPages.has(activePage)) return;
-
-    attachedPages.add(activePage);
-
-    activePage.on("request", request => {
-      statistics.requests++;
-
-      if (config.networkLogging) {
-        void log("request", request.method(), {
-          url: safeUrl(request.url())
-        });
-      }
+  function attachEvents(activePage) {
+    activePage.on("request", () => {
+      stats.requests++;
     });
 
     activePage.on("response", response => {
-      statistics.responses++;
+      stats.responses++;
 
-      if (config.networkLogging) {
-        void log("response", "HTTP yanıtı", {
-          url: safeUrl(response.url()),
-          status: response.status()
-        });
+      if (response.status() === 403) {
+        stats.blockedRequests++;
       }
     });
 
-    activePage.on("requestfailed", request => {
-      statistics.failedRequests++;
-
-      void log("warning", "İstek başarısız", {
-        url: safeUrl(request.url()),
-        error: request.failure()?.errorText
-      });
-    });
-
-    activePage.on("pageerror", error => {
-      statistics.pageErrors++;
-
-      void log("error", "Sayfa hatası", {
-        error: error.message
-      });
+    activePage.on("requestfailed", () => {
+      stats.failedRequests++;
     });
 
     activePage.on("crash", () => {
-      statistics.crashes++;
+      stats.crashes++;
 
       if (page === activePage) {
         page = undefined;
       }
-
-      void log("error", "Sayfa çöktü");
     });
 
     activePage.on("close", () => {
@@ -237,83 +168,47 @@ export function browserSession(name = "chromium", options = {}) {
     });
   }
 
-  async function cleanup() {
-    const currentProfile = profilePath;
+  async function shutdown() {
+    const oldContext = context;
+    const oldProfile = profilePath;
 
-    if (ownsProfile && currentProfile) {
-      activeProfiles.delete(currentProfile);
-      ownsProfile = false;
-    }
+    context = undefined;
+    page = undefined;
+    profilePath = undefined;
+
+    await oldContext?.close().catch(() => {});
 
     if (
-      currentProfile &&
-      config.sessionMode === "fresh" &&
-      config.cleanupProfile
+      oldProfile &&
+      config.sessionMode === "fresh"
     ) {
-      await fs.rm(currentProfile, {
+      await fs.rm(oldProfile, {
         recursive: true,
         force: true,
         maxRetries: 3,
         retryDelay: 500
-      }).catch(error => {
-        console.warn("Profil temizleme hatası:", error.message);
-      });
-    }
-
-    profilePath = undefined;
-  }
-
-  async function shutdown() {
-    const currentContext = context;
-
-    context = undefined;
-    page = undefined;
-
-    try {
-      if (currentContext && tracing) {
-        await currentContext.tracing.stop({
-          path: path.join(
-            config.traceDir,
-            `${runId}-${timestamp()}.zip`
-          )
-        }).catch(() => {});
-      }
-
-      await currentContext?.close().catch(() => {});
-    } finally {
-      tracing = false;
-
-      await cleanup();
+      }).catch(() => {});
     }
   }
 
   async function launch() {
-    await prepareDirectories();
+    await prepare();
 
-    if (config.sessionMode === "persistent") {
-      profilePath = path.resolve(
-        config.profileDir,
-        `${name}-${profileKey}`
-      );
-    } else {
+    const [engine, channel] = spec;
+
+    if (config.sessionMode === "fresh") {
       profilePath = await fs.mkdtemp(
         path.join(
           path.resolve(config.profileDir),
           `${name}-`
         )
       );
+    } else {
+      profilePath = path.resolve(
+        config.profileDir,
+        `${name}-${hash(config.profileId).slice(0, 20)}`
+      );
     }
-
-    if (activeProfiles.has(profilePath)) {
-      profilePath = undefined;
-
-      throw new Error("Tarayıcı profili zaten kullanımda.");
-    }
-
-    activeProfiles.add(profilePath);
-    ownsProfile = true;
-
-    const [engine, channel] = spec;
 
     try {
       context = await engine.launchPersistentContext(
@@ -336,34 +231,16 @@ export function browserSession(name = "chromium", options = {}) {
             height: config.height
           },
 
-          deviceScaleFactor: config.deviceScaleFactor,
-          colorScheme: config.colorScheme,
-          reducedMotion: config.reducedMotion,
+          deviceScaleFactor: 1,
+          colorScheme: "light",
 
-          acceptDownloads: config.acceptDownloads,
-          ignoreHTTPSErrors: config.ignoreHTTPSErrors,
+          ignoreHTTPSErrors: false,
+          acceptDownloads: true,
 
-          permissions: config.permissions,
           timeout: config.timeout,
 
           ...(config.proxy
             ? { proxy: config.proxy }
-            : {}),
-
-          ...(config.geolocation
-            ? { geolocation: config.geolocation }
-            : {}),
-
-          ...(config.recordVideo
-            ? {
-                recordVideo: {
-                  dir: config.videoDir,
-                  size: {
-                    width: config.width,
-                    height: config.height
-                  }
-                }
-              }
             : {})
         }
       );
@@ -374,55 +251,40 @@ export function browserSession(name = "chromium", options = {}) {
         config.navigationTimeout
       );
 
-      context.on("page", attachPageEvents);
+      context.on("page", attachEvents);
 
-      const launchedContext = context;
+      const currentContext = context;
 
       context.on("close", () => {
-        if (context === launchedContext) {
+        if (context === currentContext) {
           context = undefined;
           page = undefined;
-          tracing = false;
         }
       });
 
-      if (config.recordTrace) {
-        await context.tracing.start({
-          screenshots: true,
-          snapshots: true,
-          sources: true
-        });
+      page = context.pages()[0];
 
-        tracing = true;
+      if (!page) {
+        page = await context.newPage();
+      } else {
+        attachEvents(page);
       }
 
-      page = context.pages().find(
-        item => !item.isClosed()
-      ) || await context.newPage();
-
-      attachPageEvents(page);
-
-      statistics.startedAt = Date.now();
-
       await log("info", "Tarayıcı başlatıldı", {
-        sessionMode: config.sessionMode,
-        github: isGitHub,
-        render: isRender,
-        headless: config.headless
+        headless: config.headless,
+        sessionMode: config.sessionMode
       });
 
       return page;
+
     } catch (error) {
       await shutdown();
-
       throw error;
     }
   }
 
   async function open() {
-    if (closing) {
-      await closing;
-    }
+    if (closing) await closing;
 
     if (context && page && !page.isClosed()) {
       return page;
@@ -433,9 +295,6 @@ export function browserSession(name = "chromium", options = {}) {
         if (context) {
           try {
             page = await context.newPage();
-
-            attachPageEvents(page);
-
             return page;
           } catch {
             await shutdown();
@@ -445,6 +304,7 @@ export function browserSession(name = "chromium", options = {}) {
         }
 
         return launch();
+
       })().finally(() => {
         opening = undefined;
       });
@@ -463,7 +323,6 @@ export function browserSession(name = "chromium", options = {}) {
 
       await shutdown();
 
-      await log("info", "Tarayıcı kapatıldı");
     })().finally(() => {
       closing = undefined;
     });
@@ -472,21 +331,118 @@ export function browserSession(name = "chromium", options = {}) {
   }
 
   async function restart() {
-    statistics.restarts++;
-
     await close();
-
     return open();
   }
 
-  async function goto(url, navigationOptions = {}) {
+  // HTTP ve güvenlik engellerinin analizi
+
+  async function inspectResponse(response) {
     const activePage = await open();
 
-    return activePage.goto(url, {
-      waitUntil: "domcontentloaded",
-      timeout: config.navigationTimeout,
-      ...navigationOptions
-    });
+    const status = response?.status() || 0;
+    const headers = response?.headers() || {};
+
+    const title = await activePage.title()
+      .catch(() => "");
+
+    const body = await activePage.locator("body")
+      .innerText({ timeout: 5000 })
+      .catch(() => "");
+
+    const text = `${title}\n${body}`
+      .slice(0, 30000)
+      .toLowerCase();
+
+    const cloudflare = Boolean(
+      headers["cf-ray"] ||
+      headers["server"]?.includes("cloudflare")
+    );
+
+    const challenge = Boolean(
+      headers["cf-mitigated"] === "challenge" ||
+      text.includes("checking your browser") ||
+      text.includes("verify you are human") ||
+      text.includes("just a moment") ||
+      text.includes("attention required")
+    );
+
+    const captcha = Boolean(
+      text.includes("captcha") ||
+      text.includes("подтвердите, что вы не робот")
+    );
+
+    const accessDenied = Boolean(
+      status === 403 ||
+      text.includes("access denied") ||
+      text.includes("доступ ограничен") ||
+      text.includes("доступ запрещен")
+    );
+
+    let type = "SUCCESS";
+
+    if (challenge || captcha) {
+      type = "SECURITY_CHALLENGE";
+    } else if (accessDenied) {
+      type = "ACCESS_DENIED";
+    } else if (status === 401) {
+      type = "AUTH_REQUIRED";
+    } else if (status === 429) {
+      type = "RATE_LIMIT";
+    } else if (status >= 500) {
+      type = "SERVER_ERROR";
+    } else if (status >= 400) {
+      type = "HTTP_ERROR";
+    } else if (!response) {
+      type = "NO_RESPONSE";
+    }
+
+    return {
+      status,
+      type,
+
+      success:
+        status >= 200 &&
+        status < 400 &&
+        type === "SUCCESS",
+
+      cloudflare,
+      challenge,
+      captcha,
+      accessDenied,
+
+      title,
+
+      url: safeUrl(activePage.url()),
+
+      server: headers["server"] || null,
+      cfRay: headers["cf-ray"] || null,
+
+      retryAfter: headers["retry-after"] || null,
+
+      timestamp: new Date().toISOString()
+    };
+  }
+
+  function retryWait(retryAfter, attempt) {
+    if (retryAfter) {
+      const seconds = Number(retryAfter);
+
+      if (Number.isFinite(seconds)) {
+        return Math.max(0, seconds * 1000);
+      }
+
+      const date = Date.parse(retryAfter);
+
+      if (Number.isFinite(date)) {
+        return Math.max(0, date - Date.now());
+      }
+    }
+
+    return Math.min(
+      config.maxRetryWait,
+      config.retryDelay * Math.pow(2, attempt)
+    );
   }
 
   async function screenshot(filename) {
@@ -495,27 +451,232 @@ export function browserSession(name = "chromium", options = {}) {
     const file = path.join(
       config.screenshotDir,
       path.basename(
-        filename || `${runId}-${timestamp()}.png`
+        filename || `${runId}.png`
       )
     );
 
     await activePage.screenshot({
       path: file,
-      fullPage: true
+      fullPage: true,
+      timeout: 15000
     });
 
     return file;
   }
 
+  async function saveError(result) {
+    const file = path.join(
+      config.reportDir,
+      `${runId}-error.json`
+    );
+
+    await fs.writeFile(
+      file,
+      JSON.stringify(result, null, 2)
+    );
+
+    await screenshot(
+      `${runId}-error.png`
+    ).catch(() => {});
+
+    return file;
+  }
+
+  async function goto(url, navigationOptions = {}) {
+    for (
+      let attempt = 0;
+      attempt <= config.maxRetries;
+      attempt++
+    ) {
+      let response;
+
+      try {
+        const activePage = await open();
+
+        response = await activePage.goto(url, {
+          waitUntil: "domcontentloaded",
+          timeout: config.navigationTimeout,
+          ...navigationOptions
+        });
+
+      } catch (error) {
+        await log("error", "Bağlantı hatası", {
+          attempt,
+          error: error.message
+        });
+
+        if (attempt >= config.maxRetries) {
+          throw error;
+        }
+
+        stats.retries++;
+
+        await sleep(retryWait(null, attempt));
+
+        continue;
+      }
+
+      lastResult = await inspectResponse(response);
+
+      await log("info", "HTTP analizi", lastResult);
+
+      if (lastResult.success) {
+        return response;
+      }
+
+      // Erişim engeli veya doğrulama varsa dur.
+
+      if ([
+        "ACCESS_DENIED",
+        "SECURITY_CHALLENGE",
+        "AUTH_REQUIRED"
+      ].includes(lastResult.type)) {
+
+        await saveError(lastResult);
+
+        const error = new Error(
+          `${lastResult.type}: HTTP ${lastResult.status}`
+        );
+
+        error.details = lastResult;
+
+        throw error;
+      }
+
+      // Geçici sunucu hatalarında kontrollü tekrar.
+
+      if (
+        [
+          "SERVER_ERROR",
+          "RATE_LIMIT",
+          "NO_RESPONSE"
+        ].includes(lastResult.type) &&
+        attempt < config.maxRetries
+      ) {
+        const delay = retryWait(
+          lastResult.retryAfter,
+          attempt
+        );
+
+        if (delay <= config.maxRetryWait) {
+          stats.retries++;
+
+          await sleep(delay);
+
+          continue;
+        }
+      }
+
+      await saveError(lastResult);
+
+      const error = new Error(
+        `${lastResult.type}: HTTP ${lastResult.status}`
+      );
+
+      error.details = lastResult;
+
+      throw error;
+    }
+  }
+
+  async function fingerprint() {
+    const activePage = await open();
+
+    const data = await activePage.evaluate(() => {
+      let webgl = null;
+      let canvas = null;
+
+      try {
+        const element =
+          document.createElement("canvas");
+
+        element.width = 320;
+        element.height = 100;
+
+        const ctx = element.getContext("2d");
+
+        ctx.font = "18px Arial";
+        ctx.fillText("Browser diagnostics", 10, 30);
+
+        canvas = element.toDataURL();
+      } catch {}
+
+      try {
+        const element =
+          document.createElement("canvas");
+
+        const gl =
+          element.getContext("webgl2") ||
+          element.getContext("webgl");
+
+        if (gl) {
+          webgl = {
+            vendor: gl.getParameter(gl.VENDOR),
+            renderer: gl.getParameter(gl.RENDERER),
+            version: gl.getParameter(gl.VERSION)
+          };
+        }
+      } catch {}
+
+      return {
+        userAgent: navigator.userAgent,
+        platform: navigator.platform,
+        vendor: navigator.vendor,
+        webdriver: navigator.webdriver,
+
+        languages: navigator.languages,
+
+        cpu: navigator.hardwareConcurrency,
+        memory: navigator.deviceMemory ?? null,
+
+        screen: {
+          width: screen.width,
+          height: screen.height,
+          colorDepth: screen.colorDepth,
+          pixelRatio: devicePixelRatio
+        },
+
+        timezone:
+          Intl.DateTimeFormat()
+            .resolvedOptions().timeZone,
+
+        canvas,
+        webgl
+      };
+    });
+
+    if (data.canvas) {
+      data.canvas = hash(data.canvas);
+    }
+
+    return {
+      runId,
+
+      fingerprintId: hash(JSON.stringify(data)),
+
+      environment: {
+        github:
+          process.env.GITHUB_ACTIONS === "true",
+
+        render:
+          process.env.RENDER === "true",
+
+        platform: os.platform(),
+        architecture: os.arch(),
+        nodeVersion: process.version
+      },
+
+      ...data
+    };
+  }
+
   async function cookies() {
     await open();
-
     return context.cookies();
   }
 
   async function clearCookies() {
     await open();
-
     await context.clearCookies();
   }
 
@@ -542,306 +703,7 @@ export function browserSession(name = "chromium", options = {}) {
     return file;
   }
 
-  async function fingerprint() {
-    const activePage = await open();
-
-    const result = await activePage.evaluate(async () => {
-      const nav = navigator;
-
-      let canvas = null;
-      let webgl = null;
-      let audio = null;
-      let clientHints = null;
-      let fonts = [];
-
-      // Canvas analizi
-      try {
-        const element = document.createElement("canvas");
-
-        element.width = 400;
-        element.height = 120;
-
-        const ctx = element.getContext("2d");
-
-        ctx.fillStyle = "#f5f5f5";
-        ctx.fillRect(0, 0, 400, 120);
-
-        ctx.font = "18px Arial";
-        ctx.fillStyle = "#123456";
-
-        ctx.fillText(
-          "Browser Fingerprint Analysis",
-          10,
-          30
-        );
-
-        ctx.beginPath();
-        ctx.arc(80, 75, 25, 0, Math.PI * 2);
-        ctx.fill();
-
-        canvas = element.toDataURL();
-      } catch {}
-
-      // WebGL ve GPU analizi
-      try {
-        const element = document.createElement("canvas");
-
-        const gl =
-          element.getContext("webgl2") ||
-          element.getContext("webgl");
-
-        if (gl) {
-          const debug = gl.getExtension(
-            "WEBGL_debug_renderer_info"
-          );
-
-          webgl = {
-            vendor: gl.getParameter(gl.VENDOR),
-            renderer: gl.getParameter(gl.RENDERER),
-            version: gl.getParameter(gl.VERSION),
-
-            shadingLanguageVersion: gl.getParameter(
-              gl.SHADING_LANGUAGE_VERSION
-            ),
-
-            gpuVendor: debug
-              ? gl.getParameter(
-                  debug.UNMASKED_VENDOR_WEBGL
-                )
-              : null,
-
-            gpuRenderer: debug
-              ? gl.getParameter(
-                  debug.UNMASKED_RENDERER_WEBGL
-                )
-              : null,
-
-            maxTextureSize: gl.getParameter(
-              gl.MAX_TEXTURE_SIZE
-            ),
-
-            maxRenderbufferSize: gl.getParameter(
-              gl.MAX_RENDERBUFFER_SIZE
-            ),
-
-            extensions: (
-              gl.getSupportedExtensions() || []
-            ).sort()
-          };
-        }
-      } catch {}
-
-      // AudioContext analizi
-      try {
-        const OfflineAudio =
-          window.OfflineAudioContext ||
-          window.webkitOfflineAudioContext;
-
-        if (OfflineAudio) {
-          const audioContext = new OfflineAudio(
-            1,
-            44100,
-            44100
-          );
-
-          const oscillator =
-            audioContext.createOscillator();
-
-          oscillator.type = "triangle";
-          oscillator.frequency.value = 1000;
-
-          oscillator.connect(
-            audioContext.destination
-          );
-
-          oscillator.start(0);
-
-          const buffer =
-            await audioContext.startRendering();
-
-          const samples = buffer.getChannelData(0);
-
-          audio = {
-            sampleRate: buffer.sampleRate,
-            length: buffer.length,
-
-            checksum: Array.from(
-              samples.slice(4000, 5000)
-            ).reduce(
-              (sum, value) => sum + Math.abs(value),
-              0
-            )
-          };
-        }
-      } catch {}
-
-      // Client Hints analizi
-      try {
-        if (nav.userAgentData) {
-          clientHints =
-            await nav.userAgentData.getHighEntropyValues([
-              "architecture",
-              "bitness",
-              "model",
-              "platform",
-              "platformVersion",
-              "fullVersionList"
-            ]);
-        }
-      } catch {}
-
-      // Font ölçüm analizi
-      try {
-        const candidates = [
-          "Arial",
-          "Verdana",
-          "Tahoma",
-          "Times New Roman",
-          "Courier New",
-          "Georgia",
-          "Trebuchet MS",
-          "Segoe UI",
-          "Roboto",
-          "Calibri",
-          "Helvetica",
-          "Ubuntu",
-          "DejaVu Sans",
-          "Noto Sans"
-        ];
-
-        const element = document.createElement("canvas");
-        const ctx = element.getContext("2d");
-
-        const sample = "mmmmmmmmmmWWWWW123456789";
-
-        fonts = candidates.map(font => {
-          ctx.font = "24px monospace";
-
-          const baseline = ctx.measureText(sample).width;
-
-          ctx.font = `24px "${font}", monospace`;
-
-          return {
-            name: font,
-            differentMetrics:
-              ctx.measureText(sample).width !== baseline
-          };
-        });
-      } catch {}
-
-      return {
-        browser: {
-          userAgent: nav.userAgent,
-          platform: nav.platform,
-          vendor: nav.vendor,
-          webdriver: nav.webdriver,
-          clientHints
-        },
-
-        hardware: {
-          cpuCores: nav.hardwareConcurrency,
-          deviceMemory: nav.deviceMemory ?? null,
-          maxTouchPoints: nav.maxTouchPoints
-        },
-
-        language: {
-          language: nav.language,
-          languages: nav.languages
-        },
-
-        timezone: {
-          name: Intl.DateTimeFormat()
-            .resolvedOptions().timeZone,
-
-          offset: new Date().getTimezoneOffset()
-        },
-
-        screen: {
-          width: screen.width,
-          height: screen.height,
-          availableWidth: screen.availWidth,
-          availableHeight: screen.availHeight,
-          colorDepth: screen.colorDepth,
-          pixelDepth: screen.pixelDepth,
-          devicePixelRatio: window.devicePixelRatio
-        },
-
-        viewport: {
-          width: window.innerWidth,
-          height: window.innerHeight
-        },
-
-        storage: {
-          cookieEnabled: nav.cookieEnabled,
-          indexedDB: typeof indexedDB !== "undefined"
-        },
-
-        connection: nav.connection
-          ? {
-              effectiveType: nav.connection.effectiveType,
-              downlink: nav.connection.downlink,
-              rtt: nav.connection.rtt,
-              saveData: nav.connection.saveData
-            }
-          : null,
-
-        plugins: Array.from(
-          nav.plugins || []
-        ).map(plugin => ({
-          name: plugin.name,
-          filename: plugin.filename
-        })),
-
-        media: {
-          touch: "ontouchstart" in window,
-
-          darkMode: matchMedia(
-            "(prefers-color-scheme: dark)"
-          ).matches,
-
-          reducedMotion: matchMedia(
-            "(prefers-reduced-motion: reduce)"
-          ).matches
-        },
-
-        fonts,
-        canvas,
-        webgl,
-        audio
-      };
-    });
-
-    if (result.canvas) {
-      result.canvas = hash(result.canvas);
-    }
-
-    const fingerprintId = hash(
-      JSON.stringify(result)
-    );
-
-    return {
-      runId,
-
-      fingerprintId,
-
-      capturedAt: new Date().toISOString(),
-
-      environment: {
-        github: isGitHub,
-        render: isRender,
-        platform: os.platform(),
-        architecture: os.arch(),
-        nodeVersion: process.version,
-        headless: config.headless
-      },
-
-      ...result
-    };
-  }
-
   async function exportFingerprint(filename) {
-    const data = await fingerprint();
-
     const file = path.join(
       config.reportDir,
       path.basename(
@@ -851,7 +713,11 @@ export function browserSession(name = "chromium", options = {}) {
 
     await fs.writeFile(
       file,
-      JSON.stringify(data, null, 2),
+      JSON.stringify(
+        await fingerprint(),
+        null,
+        2
+      ),
       { mode: 0o600 }
     );
 
@@ -862,31 +728,20 @@ export function browserSession(name = "chromium", options = {}) {
     return {
       runId,
       browser: name,
-      profileId: config.profileId,
-      profilePath,
       sessionMode: config.sessionMode,
+      headless: config.headless,
 
       active: Boolean(
         context && page && !page.isClosed()
       ),
 
-      headless: config.headless,
+      statistics: { ...stats },
 
-      github: isGitHub,
-      render: isRender,
-
-      statistics: {
-        ...statistics
-      }
+      lastResult
     };
   }
 
   async function exportReport() {
-    const data = {
-      status: status(),
-      fingerprint: await fingerprint()
-    };
-
     const file = path.join(
       config.reportDir,
       `${runId}-report.json`
@@ -894,7 +749,10 @@ export function browserSession(name = "chromium", options = {}) {
 
     await fs.writeFile(
       file,
-      JSON.stringify(data, null, 2),
+      JSON.stringify({
+        status: status(),
+        fingerprint: await fingerprint()
+      }, null, 2),
       { mode: 0o600 }
     );
 
@@ -917,7 +775,7 @@ export function browserSession(name = "chromium", options = {}) {
   };
 }
 
-export async function withRecovery(session, read, sleep) {
+export async function withRecovery(session, read, sleepFn) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await read(await session.open());
@@ -929,7 +787,7 @@ export async function withRecovery(session, read, sleep) {
       if (!(network || crash || error.name === "TimeoutError")) throw error;
       if (attempt >= 2) throw Object.assign(error, { temporary: true });
       if (crash) await session.close();
-      await sleep([15000, 45000][attempt]);
+      await sleepFn([15000, 45000][attempt]);
     }
   }
 }
