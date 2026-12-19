@@ -5,3 +5,16 @@ services:
     plan: free
     autoDeployTrigger: "off"
     healthCheckPath: /health
+    envVars:
+      - key: OBILET_PROVIDER
+        value: html
+      - key: OBILET_WEB_ACCESS_ALLOWED
+        value: "false"
+      - key: BROWSER_NAME
+        value: chromium
+      - key: BROWSER_SESSION_MODE
+        value: fresh
+      - key: BROWSER_DIAGNOSTICS
+        value: "false"
+      - key: HEADLESS
+        value: "true"
