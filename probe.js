@@ -1,6 +1,6 @@
 import {fetch as undiciFetch} from 'undici';
 import {load} from 'cheerio';
-import {chromium, firefox} from 'patchright';
+import {chromium} from 'patchright';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {inspectHttp, boundedText, networkCode} from './diagnostics.js';
@@ -32,7 +32,7 @@ for (const [method, fetcher] of [['Node Fetch',fetch],['Undici',undiciFetch],['C
   } catch(error) {report.results.push({method,ms:Math.round(performance.now()-start),status:null,error:networkCode(error),liveData:false});}
 }
 report.results.push({method:'Authorized JSON API',status:null,ms:null,liveData:false,skipped:'API/B2B yetkisi ve guncel resmi sozlesme/dokuman yok.'});
-for (const [method,engine] of [['Chromium',chromium],['Firefox',firefox]]) {
+for (const [method,engine] of [['Chromium',chromium]]) {
   if (selected && !selected.includes(method)) continue;
   const start=performance.now(); let browser;
   try {

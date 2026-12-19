@@ -6,9 +6,7 @@ const engines = new Map([
   ["chrome", ["chromium", "chrome"]],
   ["edge", ["chromium", "msedge"]],
   ["msedge", ["chromium", "msedge"]],
-  ["chromium", ["chromium", undefined]],
-  ["firefox", ["firefox", undefined]],
-  ["webkit", ["webkit", undefined]]
+  ["chromium", ["chromium", undefined]]
 ]);
 const sleep = ms =>
   new Promise(resolve => setTimeout(resolve, ms));

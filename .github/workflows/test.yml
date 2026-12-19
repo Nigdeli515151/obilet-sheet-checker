@@ -16,10 +16,10 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npx patchright install chromium firefox
+      - run: npx patchright install chromium
       - run: npm test
         env:
-          TEST_BROWSERS: chromium,firefox
+          TEST_BROWSERS: chromium
           HEADLESS: 'true'
   docker:
     runs-on: ubuntu-latest

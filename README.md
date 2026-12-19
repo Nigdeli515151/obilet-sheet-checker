@@ -49,17 +49,17 @@ Node.js 22.19 veya üstü:
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npm test
-npx patchright install chromium firefox
+npx patchright install chromium
 ```
-**Not:** Playwright yerine **Patchright** kullanılmaktadır. Patchright, Cloudflare bypass için gerekli stealth özelliklerini içerir.
+**Not:** Playwright yerine **Patchright** kullanılmaktadır. Patchright, Cloudflare bypass için gerekli stealth özelliklerini içerir. Sadece Chromium desteklenmektedir.
 
-Üç tarayıcıyla fixture testleri için `TEST_BROWSERS=chromium,firefox` ve `HEADLESS=true` ortam değişkenlerini ayarlayıp `npm test` çalıştırın (WebKit desteği kaldırıldı). Testler gerçek Obilet, Sheets veya Telegram'a bağlanmaz. `.github/workflows/test.yml` Linux/Node 22 testlerini ve Docker build/import kontrolünü çalıştırır.
+Testler için `TEST_BROWSERS=chromium` ve `HEADLESS=true` ortam değişkenlerini ayarlayıp `npm test` çalıştırın. Testler gerçek Obilet, Sheets veya Telegram'a bağlanmaz. `.github/workflows/test.yml` Linux/Node 22 testlerini ve Docker build/import kontrolünü çalıştırır.
 Tanılama komutu, yalnız bu araştırma için doğrulanmış rotayı kabul eder:
 ```sh
 npm run probe -- https://www.obilet.com/seferler/393-349/2026-12-20
 ```
 Tarihi geçerli bir seyahat tarihiyle değiştirin. `PROBE_METHODS` virgülle ayrılmış yöntem listesidir. Örnek: `Firefox,WebKit`. Her yöntem bir kez çalışır; challenge çözme veya retry yapmaz. Sonuçlar `reports/` altında JSON'dur ve git dışında kalır. Cheerio bir HTTP istemcisi değildir; karşılaştırmada Fetch ile alınan HTML'i ayrıştırır. Yerel sonuçlar Render/GitHub IP sonuçları olarak etiketlenmez.
 ## Render
-Dockerfile Node 22 kullanır, root olmayan kullanıcıyla `server.js` başlatır. **Patchright** Chromium kurulur. Firefox desteği kaldırıldı (Cloudflare bypass için Chromium + Patchright yeterli). WebKit üretim kullanımı desteklenmemektedir. İzinli HTTP/API modunda tarayıcı başlatılmaz.
+Dockerfile Node 22 kullanır, root olmayan kullanıcıyla `server.js` başlatır. **Patchright** Chromium kurulur ve çalışır. Sadece Chromium desteklenmektedir. İzinli HTTP/API modunda tarayıcı başlatılmaz.
 `.env.example` açıklamaları içerir, otomatik okunmaz. Render env ayarları kullanılır. `render.yaml` otomatik deploy'u kapalı tutar ve web kullanım iznini kapalı başlatır. Yeni ayarlar mevcut servise bu PR ile otomatik uygulanmaz.
 İnceleme sırasında gerçek servis `codex/obilet-chrome` dalının `61a8a8c` commit'ini kullanıyordu; `main` üzerindeki kod aynı değildi. Bu PR `main` hedeflidir. İnceleme/izin sonrası dağıtımda seçilecek dal ve commit açıkça doğrulanmalıdır. Bu çalışma servisi dağıtmadı, yeniden başlatmadı veya ortam değişkenlerini değiştirmedi.
