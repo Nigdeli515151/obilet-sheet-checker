@@ -7,18 +7,26 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { requireCloud, withRecovery } from "./runtime.js";
 import { fetchJourneys, isValidDateString } from "./journeys.js";
 const issuer = "https://token.actions.githubusercontent.com";
-const keys = createRemoteJWKSet(new URL(issuer + "/.well-known/jwks"));
 const audience = "https://obilet-sheet-checker.onrender.com";
 const repo = "Nigdeli515151/obilet-sheet-checker";
-export async function authenticate(token, keySet=keys) {
-  const {payload:p} = await jwtVerify(token,keySet,{
+let keys = null;
+function getKeys() {
+  if (!keys) {
+    keys = createRemoteJWKSet(new URL(issuer + "/.well-known/jwks"));
+  }
+  return keys;
+}
+export async function authenticate(token, keySet) {
+  const ks = keySet || getKeys();
+  const {payload:p} = await jwtVerify(token, ks, {
     algorithms:["RS256"], issuer, audience, maxTokenAge:"5m",
     requiredClaims:["exp","iat","jti","repository_id","ref","workflow_ref","event_name"]
   });
   const production=p.ref==="refs/heads/main" && p.event_name==="workflow_dispatch";
   const check=p.ref==="refs/heads/codex/obilet-chrome" && p.event_name==="push";
-  if (p.repository_id!=="1214895172" || p.repository!==repo ||
-      p.workflow_ref!==repo+"/.github/workflows/run.yml@"+p.ref || !(production || check))
+  const workflowOk = p.workflow_ref===repo+"/.github/workflows/run.yml@"+p.ref ||
+                     p.workflow_ref===repo+"/.github/workflows/obilet-check.yml@"+p.ref;
+  if (p.repository_id!=="1214895172" || p.repository!==repo || !workflowOk || !(production || check))
     throw new Error("Unauthorized");
   return p;
 }
