@@ -111,6 +111,8 @@ export function createProvider ({
   fetcher = fetch,
   sleep = ms => new Promise(r => setTimeout(r, ms))
 } = {}) {
+  console.log("createProvider called with:", { mode, webAccess });
+  
   if (!['html', 'browser', 'api'].includes(mode))
     throw new Error('OBILET_PROVIDER gecersiz.')
   let session

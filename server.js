@@ -100,9 +100,38 @@ export function createScanner(auth=authenticate, session=null, read=null, option
   return app;
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  requireCloud(process.env);
-  const app=createScanner();
-  app.listen(Number(process.env.PORT||10000),"0.0.0.0");
-  const stop=()=>{app.close(()=>process.exit(0));setTimeout(()=>process.exit(1),10000).unref();};
-  process.once('SIGTERM',stop); process.once('SIGINT',stop);
+  console.log("=== SERVER STARTUP DEBUG ===");
+  console.log("ENV CHECK:", {
+    RENDER: process.env.RENDER,
+    IS_PULL_REQUEST: process.env.IS_PULL_REQUEST,
+    PORT: process.env.PORT,
+    OBILET_PROVIDER: process.env.OBILET_PROVIDER,
+    BROWSER_NAME: process.env.BROWSER_NAME,
+    HAS_GOOGLE_CREDS: !!process.env.GOOGLE_CREDENTIALS_JSON,
+    HAS_SHEET_ID: !!process.env.SHEET_ID,
+    HAS_TELEGRAM_TOKEN: !!process.env.TELEGRAM_BOT_TOKEN
+  });
+  
+  try {
+    console.log("Step 1: Calling requireCloud...");
+    requireCloud(process.env);
+    console.log("Step 1: requireCloud OK");
+    
+    console.log("Step 2: Creating scanner...");
+    const app=createScanner();
+    console.log("Step 2: Scanner created OK");
+    
+    console.log("Step 3: Starting server on port", Number(process.env.PORT||10000));
+    app.listen(Number(process.env.PORT||10000),"0.0.0.0", () => {
+      console.log("=== SERVER STARTED SUCCESSFULLY ===");
+    });
+    
+    const stop=()=>{app.close(()=>process.exit(0));setTimeout(()=>process.exit(1),10000).unref();};
+    process.once('SIGTERM',stop); process.once('SIGINT',stop);
+  } catch (error) {
+    console.error("=== SERVER STARTUP FAILED ===");
+    console.error("Error:", error);
+    console.error("Stack:", error.stack);
+    process.exit(1);
+  }
 }

@@ -1,12 +1,19 @@
 import crypto from "node:crypto";
 export { browserSession } from "./browserSession.js";
 export function requireCloud(env) {
+  console.log("requireCloud called with:", {
+    RENDER: env.RENDER,
+    IS_PULL_REQUEST: env.IS_PULL_REQUEST
+  });
+  
   if (env.RENDER !== "true") {
     throw new Error("Canlı sorgu yalnızca Render bulut servisinde çalışır.");
   }
   if (env.IS_PULL_REQUEST === "true") {
     throw new Error("Pull request önizlemelerinde canlı sorgu devre dışı.");
   }
+  
+  console.log("requireCloud: All checks passed");
 }
 export async function withRecovery(session, read, sleepFn) {
   for (let attempt = 0; ; attempt++) {
