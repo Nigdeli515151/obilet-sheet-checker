@@ -18,17 +18,48 @@ export function requireCloud(env) {
 export function browserSession(name) {
   const spec = engines.get(name);
   if (!spec) throw new Error("Desteklenmeyen tarayıcı.");
-  let browser, page;
+  let browser, context, page;
   async function close() {
+    await context?.close().catch(() => {});
     await browser?.close().catch(() => {});
-    browser = page = undefined;
+    browser = context = page = undefined;
   }
   async function open() {
     if (!browser?.isConnected() || !page || page.isClosed()) {
       await close();
       const [engine, channel] = spec;
-      browser = await engine.launch({ channel, headless: process.env.RENDER === "true" });
-      page = await browser.newPage({ locale: "tr-TR", timezoneId: "Europe/Istanbul" });
+      const isChromium = engine === chromium;
+      browser = await engine.launch({
+        channel,
+        headless: process.env.RENDER === "true",
+        args: isChromium
+          ? [
+              "--disable-blink-features=AutomationControlled",
+              "--no-sandbox",
+              "--disable-setuid-sandbox",
+              "--disable-dev-shm-usage"
+            ]
+          : []
+      });
+      context = await browser.newContext({
+        locale: "tr-TR",
+        timezoneId: "Europe/Istanbul",
+        viewport: { width: 1366, height: 768 },
+        userAgent: isChromium
+          ? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+          : undefined,
+        extraHTTPHeaders: {
+          "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"
+        }
+      });
+      if (isChromium) {
+        await context.addInitScript(() => {
+          Object.defineProperty(navigator, "webdriver", {
+            get: () => undefined
+          });
+        });
+      }
+      page = await context.newPage();
     }
     return page;
   }
