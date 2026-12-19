@@ -63,3 +63,73 @@ Tarihi geçerli bir seyahat tarihiyle değiştirin. `PROBE_METHODS` virgülle ay
 Dockerfile Node 22 kullanır, root olmayan kullanıcıyla `server.js` başlatır. **Patchright** Chromium kurulur ve çalışır. Sadece Chromium desteklenmektedir. İzinli HTTP/API modunda tarayıcı başlatılmaz.
 `.env.example` açıklamaları içerir, otomatik okunmaz. Render env ayarları kullanılır. `render.yaml` otomatik deploy'u kapalı tutar ve web kullanım iznini kapalı başlatır. Yeni ayarlar mevcut servise bu PR ile otomatik uygulanmaz.
 İnceleme sırasında gerçek servis `codex/obilet-chrome` dalının `61a8a8c` commit'ini kullanıyordu; `main` üzerindeki kod aynı değildi. Bu PR `main` hedeflidir. İnceleme/izin sonrası dağıtımda seçilecek dal ve commit açıkça doğrulanmalıdır. Bu çalışma servisi dağıtmadı, yeniden başlatmadı veya ortam değişkenlerini değiştirmedi.
+
+
+---
+
+## 🚀 Render Deployment
+
+### Gereksinimler
+- GitHub repo: https://github.com/Nigdeli515151/obilet-sheet-checker
+- Render hesabı: https://dashboard.render.com
+- Google Service Account credentials
+- Telegram Bot token
+
+### Deployment Adımları
+
+1. **Render Dashboard'a gidin**: https://dashboard.render.com
+
+2. **Mevcut servisi bulun**: `obilet-sheet-checker`
+
+3. **Settings sekmesinde kontrol edin**:
+   - **Branch**: `main` olmalı
+   - **Dockerfile Path**: `./Dockerfile`
+   - **Auto-Deploy**: İstediğiniz ayar (Manuel veya Otomatik)
+
+4. **Environment Variables ekleyin/güncelleyin** (Environment sekmesi):
+   ```
+   GOOGLE_CREDENTIALS_JSON=<Google Service Account JSON - tam içerik>
+   SHEET_ID=<Google Sheets ID>
+   TELEGRAM_BOT_TOKEN=<Bot token>
+   TELEGRAM_CHAT_ID=<Chat ID>
+   ```
+
+5. **Manuel Deploy**:
+   - Ana sayfada **"Manual Deploy"** butonuna tıklayın
+   - **"Deploy latest commit"** seçin
+   - Build sürecini **Logs** sekmesinden takip edin
+
+6. **Build Süresi**: İlk deploy ~5-10 dakika sürebilir
+   - Chromium indirme
+   - Sistem kütüphaneleri kurulumu
+   - Node dependencies
+
+7. **Health Check**: Deploy tamamlandıktan sonra test edin
+   ```bash
+   curl https://your-app-name.onrender.com/health
+   ```
+
+### Sorun Giderme
+
+**Build hatası alırsanız**:
+- Logs'da `npx patchright install chromium` başarılı mı?
+- Sistem kütüphaneleri kuruldu mu? (libnss3, libnspr4, vb.)
+
+**401 hatası alırsanız**:
+- Environment variables eksiksiz mi kontrol edin
+- Google credentials JSON tek satırda mı?
+
+**Out of Memory hatası**:
+- Render Free tier 512MB RAM
+- Chromium + Node.js ~400-500MB kullanıyor
+- Plan upgrade gerekebilir
+
+### GitHub Actions için Secrets
+
+GitHub repo → Settings → Secrets and variables → Actions:
+- `GOOGLE_CREDENTIALS_JSON`
+- `SHEET_ID`
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_CHAT_ID`
+
+**NOT**: GitHub Secrets ve Render Environment Variables ayrıdır, her ikisine de eklenmeli!

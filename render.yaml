@@ -3,7 +3,8 @@ services:
     name: obilet-sheet-checker
     runtime: docker
     plan: free
-    autoDeployTrigger: "off"
+    branch: main
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     envVars:
       - key: OBILET_PROVIDER
@@ -18,3 +19,5 @@ services:
         value: "false"
       - key: HEADLESS
         value: "true"
+      - key: PORT
+        value: "10000"
