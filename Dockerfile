@@ -24,5 +24,4 @@ COPY server.js runtime.js journeys.js obilet.js browserSession.js cache.js diagn
 RUN mkdir -p browser-profiles browser-reports screenshots && chown node:node browser-profiles browser-reports screenshots
 USER node
 ENV BROWSER_NAME=chromium
-# Geçici: Sadece health check için basit server
-CMD ["node", "-e", "require('http').createServer((req,res)=>{res.writeHead(200);res.end(JSON.stringify({ok:true,test:true}))}).listen(10000,'0.0.0.0')"]
+CMD ["node","server.js"]
