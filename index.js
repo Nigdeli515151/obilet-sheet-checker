@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { pathToFileURL } from "node:url";
 import { progress, scanKey } from "./runtime.js";
 import { isValidDateString } from "./journeys.js";
