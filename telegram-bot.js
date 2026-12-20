@@ -205,10 +205,29 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Logo
-  if (req.method === 'GET' && req.url === '/obilet-logo-beyaz-zemin.webp') {
-    await serveStaticFile(res, path.join(__dirname, 'public', 'obilet-logo-beyaz-zemin.webp'), 'image/webp');
-    return;
+  // Static files (images, css, js etc.)
+  if (req.method === 'GET' && req.url.startsWith('/')) {
+    const staticPath = path.join(__dirname, 'public', req.url);
+    try {
+      await fs.access(staticPath);
+      const ext = path.extname(req.url).toLowerCase();
+      const contentTypes = {
+        '.webp': 'image/webp',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.svg': 'image/svg+xml',
+        '.css': 'text/css',
+        '.js': 'text/javascript',
+        '.json': 'application/json'
+      };
+      const contentType = contentTypes[ext] || 'application/octet-stream';
+      await serveStaticFile(res, staticPath, contentType);
+      return;
+    } catch (error) {
+      // File not found, continue to next handler
+    }
   }
 
   // API: Şehir listesi (güzergahlardan)
