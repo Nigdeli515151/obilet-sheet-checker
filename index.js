@@ -395,7 +395,11 @@ async function main() {
         let raw;
         if (process.env.GITHUB_ACTIONS === "true") {
           const { createProvider } = await import("./obilet.js");
-          const provider = createProvider();
+          // Browser provider ile Cloudflare bypass
+          const provider = createProvider({
+            mode: 'browser',
+            webAccess: true
+          });
           raw = await provider.read(originId, destinationId, tarih);
         } else {
           raw = await remoteJourneys(originId, destinationId, tarih);
