@@ -1,18 +1,29 @@
-# 🚌 Obilet Telegram Bot
+# 🚌 Obilet Control Panel
 
-Niğde çıkışlı otobüs seferlerini otomatik tarayan Telegram botu. Google Sheets ile senkronize çalışır, Telegram Web App üzerinden güzergah yönetimi sunar.
+Modern web arayüzü ile Niğde çıkışlı otobüs seferlerini otomatik tarayan sistem. Google Sheets senkronizasyonu ve Telegram bildirimleri.
 
 ---
 
 ## ✨ Özellikler
 
-- 🤖 **Telegram Bot Entegrasyonu** - Webhook tabanlı
-- 🌐 **Web App UI** - 2 tab (Tarama + Güzergahlar)
-- 📊 **Google Sheets Sync** - CRUD API
-- 🔄 **Dinamik Şehir Listesi** - Hardcoded yok
-- 🛡️ **Cloudflare Bypass** - Patchright ile
-- 🔁 **Auto Restart** - Crash durumunda otomatik başlatma
-- 🧪 **Demo Mode** - Telegram olmadan lokal test
+- 🌐 **Modern Web UI** - Emojisiz, iconlu, sade ve premium tasarım
+- 🚀 **Otomatik Tarayıcı** - Bot başlatınca web arayüzü otomatik açılır
+- 📊 **Google Sheets Sync** - CRUD API ile tam entegrasyon
+- 🔔 **Telegram Bildirimleri** - Tarama sonuçları otomatik bildirim olarak gelir
+- 🔄 **Dinamik Şehir Listesi** - Hardcoded yok, güzergahlardan otomatik
+- 🛡️ **Cloudflare Bypass** - Patchright ile otomatik aşım
+- 🔁 **Auto Restart** - Crash durumunda otomatik başlatma (start-bot.bat/ps1)
+- 📱 **Responsive** - Mobil ve masaüstü uyumlu
+
+---
+
+## 🎨 Tasarım
+
+- **Font:** Inter (Google Fonts)
+- **İkonlar:** SVG inline (Feather Icons style)
+- **Renkler:** Modern, sade, accessibility uyumlu
+- **Layout:** Sidebar + Main content
+- **Sayfalar:** Dashboard, Tarama, Güzergahlar, Ayarlar
 
 ---
 
@@ -52,7 +63,7 @@ npm run setup
 
 ## 🚀 Kullanım
 
-### 🖥️ VDS'de Çalıştırma (Önerilen)
+### 🖥️ Bot Başlatma
 
 **Windows CMD:**
 ```cmd
@@ -64,48 +75,73 @@ start-bot.bat
 .\start-bot.ps1
 ```
 
+**Manuel:**
+```bash
+npm run bot
+```
+
+**İşleyiş:**
+1. ✅ Bot başlatılır
+2. 🌐 2 saniye sonra tarayıcı otomatik açılır (`http://localhost:3000`)
+3. 📊 Web arayüzünden tarama başlatılır
+4. 🔔 Sonuçlar Telegram'a bildirim olarak gelir
+
 **Özellikler:**
 - ✅ Otomatik restart (crash durumunda)
 - ✅ Gereksinim kontrolleri
 - ✅ Basit kullanım
+- ✅ Tarayıcı otomatik açılır
 
 **Detaylı kurulum:** [VDS-KURULUM.md](./VDS-KURULUM.md)
 
 ---
 
-### 🧪 Yerel Test (Telegram olmadan)
+### 🧪 Yerel Test
 ```bash
-npm start  # Bir kere çalışır (tarama testi)
-npm run bot  # Webhook server başlatır
-# http://localhost:3000/demo → Demo mode
+npm start  # Bir kere çalışır (tarama testi - lokal Chromium hatası normal)
+npm run bot  # Web UI server başlatır + tarayıcı açar
 ```
+
+**NOT:** `npm start` lokal Windows'ta Chromium hatası verecektir (normal), VDS'de çalışacaktır.
 
 ---
 
 ## 📱 Telegram Komutları
 
-| Komut | Açıklama |
-|-------|----------|
-| `/start` | Hoş geldin menüsü + Web App |
-| `/tarama` | Hızlı tarama başlat |
-| `/guzergahlar` | Güzergah yönetimi |
-| `/durum` | Bot durumu + istatistikler |
-| `/yardim` | Yardım mesajı |
+**Artık Telegram komutları yok!** Tüm işlemler web arayüzünden yapılır.
+
+Telegram sadece **bildirim** için kullanılır:
+- ✅ Tarama başladığında bildirim
+- ✅ Tarama tamamlandığında bildirim
+- ✅ Uygun fiyatlı sefer bulunduğunda bildirim
+- ❌ Hata durumunda bildirim
 
 ---
 
-## 🌐 Web App Arayüzü
+## 🌐 Web Arayüzü
 
-### 🚀 Tarama Tab'ı
+### Dashboard
+- 📊 İstatistikler (Toplam/Aktif güzergah, son tarama)
+- 🚀 Hızlı işlemler
+- 📋 Son tarama sonuçları
+
+### Tarama Sayfası
 - 📅 Tarih seçimi
 - 📍 Dinamik şehir listesi (güzergahlardan)
 - 📊 Tarama özeti
+- 🚀 Tek tıkla tarama başlat
 
-### 📍 Güzergahlar Tab'ı
+### Güzergahlar Sayfası
 - ➕ Yeni güzergah ekle
 - ✏️ Güzergah düzenle
 - 🗑️ Güzergah sil
 - ✅/❌ Aktif/Pasif durumu değiştir
+- 📋 Tablo görünümü
+
+### Ayarlar Sayfası
+- 📱 Telegram bildirim ayarları
+- 💾 Google Sheets bilgisi
+- ℹ️ Sistem bilgisi
 
 ---
 
@@ -161,6 +197,20 @@ Bot **patchright** kullanır. Sorun devam ederse `HEADLESS=false` deneyin.
 
 ### "SHEET_ID eksik"
 `.env` dosyasını kontrol edin, tüm değişkenler eksiksiz olmalı.
+
+### Web arayüzü açılmıyor
+```bash
+# Manuel olarak başlat
+npm run bot
+
+# Tarayıcıda aç
+http://localhost:3000
+```
+
+### Telegram bildirimleri gelmiyor
+1. `.env` dosyasında `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_CHAT_ID` doğru mu?
+2. Chat ID'nizi [@userinfobot](https://t.me/userinfobot) ile kontrol edin
+3. Bot'a `/start` mesajı gönderin (ilk kurulumda gerekli)
 
 ---
 
