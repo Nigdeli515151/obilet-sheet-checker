@@ -206,24 +206,26 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Static files (images, css, js etc.)
-  if (req.method === 'GET' && req.url.startsWith('/')) {
+  if (req.method === 'GET' && req.url.startsWith('/') && !req.url.startsWith('/api/')) {
     const staticPath = path.join(__dirname, 'public', req.url);
+    const ext = path.extname(req.url).toLowerCase();
+    const contentTypes = {
+      '.webp': 'image/webp',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.gif': 'image/gif',
+      '.svg': 'image/svg+xml',
+      '.css': 'text/css',
+      '.js': 'text/javascript',
+      '.json': 'application/json'
+    };
+    const contentType = contentTypes[ext] || 'application/octet-stream';
+    
     try {
-      await fs.access(staticPath);
-      const ext = path.extname(req.url).toLowerCase();
-      const contentTypes = {
-        '.webp': 'image/webp',
-        '.png': 'image/png',
-        '.jpg': 'image/jpeg',
-        '.jpeg': 'image/jpeg',
-        '.gif': 'image/gif',
-        '.svg': 'image/svg+xml',
-        '.css': 'text/css',
-        '.js': 'text/javascript',
-        '.json': 'application/json'
-      };
-      const contentType = contentTypes[ext] || 'application/octet-stream';
-      await serveStaticFile(res, staticPath, contentType);
+      const content = await fs.readFile(staticPath);
+      res.writeHead(200, { 'Content-Type': contentType });
+      res.end(content);
       return;
     } catch (error) {
       // File not found, continue to next handler
