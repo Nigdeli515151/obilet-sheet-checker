@@ -1,11 +1,19 @@
 /**
- * Telegram Bot - VDS için basit webhook sunucusu
+ * Telegram Bot - VDS için webhook sunucusu + Web App
  * 
- * Bu dosya VDS'de çalışır ve Telegram'dan gelen mesajları alır.
- * Her mesajda index.js'teki main() fonksiyonunu çalıştırır.
+ * Bu dosya VDS'de çalışır ve:
+ * 1. Telegram webhook'larını alır
+ * 2. Web App arayüzünü serve eder
+ * 3. index.js'teki main() fonksiyonunu çalıştırır
  */
 
 import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const PORT = Number(process.env.BOT_PORT || 3000);
@@ -18,7 +26,7 @@ if (!TELEGRAM_BOT_TOKEN) {
 /**
  * Telegram mesajı gönder
  */
-async function sendTelegramMessage(chatId, text) {
+async function sendTelegramMessage(chatId, text, options = {}) {
   const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
   
   const response = await fetch(url, {
@@ -27,7 +35,8 @@ async function sendTelegramMessage(chatId, text) {
     body: JSON.stringify({
       chat_id: chatId,
       text: text,
-      link_preview_options: { is_disabled: true }
+      link_preview_options: { is_disabled: true },
+      ...options
     })
   });
 
@@ -35,20 +44,184 @@ async function sendTelegramMessage(chatId, text) {
     const errorText = await response.text();
     console.error('Telegram mesaj gönderme hatası:', errorText);
   }
+
+  return response.json();
 }
 
 /**
- * Webhook sunucusu
+ * Telegram initData doğrula
+ */
+function validateTelegramWebAppData(initData) {
+  if (!initData) return null;
+
+  try {
+    const urlParams = new URLSearchParams(initData);
+    const hash = urlParams.get('hash');
+    urlParams.delete('hash');
+
+    const dataCheckString = Array.from(urlParams.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, value]) => `${key}=${value}`)
+      .join('\n');
+
+    const secretKey = crypto
+      .createHmac('sha256', 'WebAppData')
+      .update(TELEGRAM_BOT_TOKEN)
+      .digest();
+
+    const calculatedHash = crypto
+      .createHmac('sha256', secretKey)
+      .update(dataCheckString)
+      .digest('hex');
+
+    if (calculatedHash !== hash) {
+      console.warn('Invalid Telegram WebApp hash');
+      return null;
+    }
+
+    const userParam = urlParams.get('user');
+    if (userParam) {
+      return JSON.parse(userParam);
+    }
+
+    return null;
+  } catch (error) {
+    console.error('Telegram WebApp data validation error:', error);
+    return null;
+  }
+}
+
+/**
+ * Static dosya serve et
+ */
+async function serveStaticFile(res, filePath, contentType) {
+  try {
+    const content = await fs.readFile(filePath);
+    res.writeHead(200, { 'Content-Type': contentType });
+    res.end(content);
+  } catch (error) {
+    res.writeHead(404);
+    res.end('Not Found');
+  }
+}
+
+/**
+ * Tarama başlat
+ */
+async function startScan(targetDate, targetCity, chatId, userName) {
+  // Environment değişkenlerini set et
+  if (targetDate) process.env.TARGET_DATE = targetDate;
+  if (targetCity) process.env.TARGET_CITY = targetCity;
+  process.env.TRIGGER_CHAT_ID = String(chatId);
+  process.env.TRIGGER_USER_LABEL = `${userName} | ${chatId}`;
+
+  console.log(`\n[${new Date().toISOString()}] Tarama başlatılıyor`);
+  console.log(`Kullanıcı: ${userName} (${chatId})`);
+  console.log(`Tarih: ${targetDate || 'yarın'}`);
+  console.log(`Şehir: ${targetCity || 'tüm aktifler'}`);
+
+  // index.js'i arka planda çalıştır
+  setImmediate(async () => {
+    try {
+      const { main } = await import(`./index.js?t=${Date.now()}`);
+      
+      if (typeof main === 'function') {
+        await main();
+        console.log('Tarama tamamlandı!');
+      } else {
+        console.error('index.js main() fonksiyonu bulunamadı!');
+        await sendTelegramMessage(
+          chatId,
+          '❌ Hata: Tarama fonksiyonu bulunamadı.'
+        );
+      }
+    } catch (error) {
+      console.error('Tarama hatası:', error);
+      await sendTelegramMessage(
+        chatId,
+        `❌ Tarama hatası: ${error.message}`
+      );
+    } finally {
+      // Environment temizle
+      delete process.env.TARGET_DATE;
+      delete process.env.TARGET_CITY;
+    }
+  });
+}
+
+/**
+ * HTTP Sunucu
  */
 const server = http.createServer(async (req, res) => {
-  // Health check endpoint
+  // Health check
   if (req.method === 'GET' && req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, status: 'running' }));
     return;
   }
 
-  // Telegram webhook endpoint
+  // Web App ana sayfa
+  if (req.method === 'GET' && req.url === '/') {
+    await serveStaticFile(res, path.join(__dirname, 'public', 'index.html'), 'text/html');
+    return;
+  }
+
+  // API: Tarama başlat (Web App'den)
+  if (req.method === 'POST' && req.url === '/api/scan') {
+    let body = '';
+    
+    for await (const chunk of req) {
+      body += chunk.toString();
+    }
+
+    try {
+      const data = JSON.parse(body);
+      const initData = req.headers['x-telegram-init-data'];
+
+      // Telegram WebApp verilerini doğrula
+      const user = validateTelegramWebAppData(initData);
+      
+      if (!user) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+
+      const chatId = user.id;
+      const userName = user.first_name || 'User';
+      const targetDate = data.targetDate || '';
+      const targetCity = data.targetCity || '';
+
+      // Başlatılıyor mesajı
+      await sendTelegramMessage(
+        chatId,
+        `🚀 Başlatan: ${userName} | ${chatId}\n\n` +
+        `📅 Tarih: ${targetDate || 'yarın'}\n` +
+        `📍 Şehir: ${targetCity || 'tüm aktifler'}\n\n` +
+        `Tarama başlatılıyor...`
+      );
+
+      // Taramayı başlat
+      await startScan(targetDate, targetCity, chatId, userName);
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        message: 'Tarama başlatıldı',
+        targetDate: targetDate || 'yarın',
+        targetCity: targetCity || 'tüm aktifler'
+      }));
+
+    } catch (error) {
+      console.error('API scan error:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Internal server error' }));
+    }
+    
+    return;
+  }
+
+  // Telegram webhook
   if (req.method === 'POST' && req.url === '/webhook') {
     let body = '';
     
@@ -69,21 +242,32 @@ const server = http.createServer(async (req, res) => {
       const chatId = update.message.chat.id;
       const messageText = update.message.text.trim();
       const userName = update.message.from.first_name || 'User';
-      const userId = update.message.from.id;
 
       console.log(`\n[${new Date().toISOString()}] Telegram mesajı alındı`);
-      console.log(`Kullanıcı: ${userName} (${userId})`);
-      console.log(`Chat ID: ${chatId}`);
+      console.log(`Kullanıcı: ${userName} (${chatId})`);
       console.log(`Mesaj: ${messageText}`);
 
       // /start komutu
       if (messageText === '/start') {
+        const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
+        
         await sendTelegramMessage(
           chatId,
           `Merhaba ${userName}! 👋\n\n` +
           `Obilet tarama botuna hoş geldiniz.\n\n` +
-          `Kullanım: Herhangi bir mesaj gönderin, bot otomatik olarak taramayı başlatır.\n\n` +
-          `Bot, yarın için aktif rotaları tarar ve sonuçları Google Sheets'e kaydeder.`
+          `🎨 Web arayüzünü kullanmak için aşağıdaki butona tıklayın:\n` +
+          `${webAppUrl}\n\n` +
+          `Veya herhangi bir mesaj göndererek hızlı tarama başlatın (yarın için tüm rotalar).`,
+          {
+            reply_markup: {
+              inline_keyboard: [[
+                {
+                  text: '🚀 Tarama Başlat',
+                  web_app: { url: webAppUrl }
+                }
+              ]]
+            }
+          }
         );
         
         res.writeHead(200);
@@ -91,42 +275,14 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      // Taramayı başlat
+      // Hızlı tarama (mesaj ile)
       await sendTelegramMessage(
         chatId,
         `🚀 Başlatan: ${userName} | ${chatId}\n\n` +
-        `Tarama başlatılıyor...`
+        `Hızlı tarama başlatılıyor (yarın, tüm rotalar)...`
       );
 
-      // Environment değişkenlerini set et
-      process.env.TRIGGER_CHAT_ID = String(chatId);
-      process.env.TRIGGER_USER_LABEL = `${userName} | ${chatId}`;
-
-      // index.js'teki main() fonksiyonunu çalıştır (arka planda)
-      setImmediate(async () => {
-        try {
-          console.log('index.js main() çalıştırılıyor...');
-          
-          const { main } = await import(`./index.js?t=${Date.now()}`);
-          
-          if (typeof main === 'function') {
-            await main();
-            console.log('Tarama tamamlandı!');
-          } else {
-            console.error('index.js main() fonksiyonu bulunamadı!');
-            await sendTelegramMessage(
-              chatId,
-              '❌ Hata: Tarama fonksiyonu bulunamadı.'
-            );
-          }
-        } catch (error) {
-          console.error('Tarama hatası:', error);
-          await sendTelegramMessage(
-            chatId,
-            `❌ Tarama hatası: ${error.message}`
-          );
-        }
-      });
+      await startScan('', '', chatId, userName);
 
       res.writeHead(200);
       res.end('OK');
@@ -140,7 +296,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 404 for other routes
+  // 404
   res.writeHead(404);
   res.end('Not Found');
 });

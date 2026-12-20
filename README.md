@@ -5,6 +5,7 @@ Telegram bot ile kontrol edilen, Google Sheets'e yazan Obilet otobüs seferi fiy
 ## 🎯 Özellikler
 
 - **Telegram Bot:** Telegram'dan mesaj göndererek taramayı başlat
+- **Web App UI:** Telegram içinde açılan modern arayüz (tarih/şehir seçimi)
 - **Cloudflare Bypass:** Patchright ile Cloudflare korumasını aş
 - **Google Sheets:** Sonuçları otomatik olarak Google Sheets'e kaydet
 - **VDS Deployment:** Kendi sunucunda çalıştır, tam kontrol
@@ -103,7 +104,9 @@ Google Sheets API
 ```
 .
 ├── index.js              # Ana tarama scripti
-├── telegram-bot.js       # Telegram webhook sunucusu (YENİ!)
+├── telegram-bot.js       # Telegram webhook + Web App sunucusu
+├── public/
+│   └── index.html        # Web App arayüzü (Telegram içinde açılır)
 ├── obilet.js             # Obilet provider (browser/API)
 ├── browserSession.js     # Patchright browser session
 ├── journeys.js           # Sefer fetch ve parse
@@ -114,12 +117,24 @@ Google Sheets API
 ├── package.json          # npm bağımlılıkları
 ├── .env                  # Environment variables (kendin oluştur)
 ├── VDS-KURULUM.md        # Detaylı kurulum rehberi
+├── WEB-APP-KURULUM.md    # Web App (HTTPS) kurulum rehberi
 └── README.md             # Bu dosya
 ```
 
 ## 🔧 Kullanım
 
-### Telegram Botundan Çalıştır
+### Telegram Web App (Önerilen)
+
+Telegram botunda `/start` yazın ve "🚀 Tarama Başlat" butonuna tıklayın.
+
+Web App açılır:
+- 📅 Tarih seçin (varsayılan: yarın)
+- 📍 Şehir seçin (chip'lere tıklayarak, opsiyonel)
+- 🚀 "Taramayı Başlat" butonuna basın
+
+**Kurulum:** [WEB-APP-KURULUM.md](./WEB-APP-KURULUM.md)
+
+### Hızlı Tarama (Mesaj ile)
 
 Telegram botuna herhangi bir mesaj yaz:
 

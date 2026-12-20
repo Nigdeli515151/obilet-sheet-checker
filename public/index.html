@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Obilet Tarama</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--tg-theme-bg-color, #ffffff);
+            color: var(--tg-theme-text-color, #000000);
+            padding: 16px;
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 500px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .subtitle {
+            font-size: 14px;
+            color: var(--tg-theme-hint-color, #999999);
+            margin-bottom: 24px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 8px;
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        input[type="date"],
+        input[type="text"],
+        select {
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            border: 1px solid var(--tg-theme-hint-color, #dddddd);
+            border-radius: 8px;
+            background: var(--tg-theme-bg-color, #ffffff);
+            color: var(--tg-theme-text-color, #000000);
+            transition: border-color 0.2s;
+        }
+
+        input[type="date"]:focus,
+        input[type="text"]:focus,
+        select:focus {
+            outline: none;
+            border-color: var(--tg-theme-button-color, #0088cc);
+        }
+
+        .hint {
+            font-size: 12px;
+            color: var(--tg-theme-hint-color, #999999);
+            margin-top: 4px;
+        }
+
+        .city-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .chip {
+            padding: 8px 12px;
+            font-size: 14px;
+            border: 1px solid var(--tg-theme-hint-color, #dddddd);
+            border-radius: 16px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            color: var(--tg-theme-text-color, #000000);
+            cursor: pointer;
+            transition: all 0.2s;
+            user-select: none;
+        }
+
+        .chip:active {
+            transform: scale(0.95);
+        }
+
+        .chip.selected {
+            background: var(--tg-theme-button-color, #0088cc);
+            color: var(--tg-theme-button-text-color, #ffffff);
+            border-color: var(--tg-theme-button-color, #0088cc);
+        }
+
+        .summary {
+            background: var(--tg-theme-secondary-bg-color, #f9f9f9);
+            border-radius: 8px;
+            padding: 16px;
+            margin-top: 24px;
+        }
+
+        .summary-title {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .summary-item {
+            font-size: 14px;
+            margin: 4px 0;
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .summary-item strong {
+            color: var(--tg-theme-link-color, #0088cc);
+        }
+
+        .error {
+            background: #ffebee;
+            color: #c62828;
+            padding: 12px;
+            border-radius: 8px;
+            font-size: 14px;
+            margin-bottom: 16px;
+            display: none;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            display: none;
+        }
+
+        .spinner {
+            border: 3px solid var(--tg-theme-hint-color, #f3f3f3);
+            border-top: 3px solid var(--tg-theme-button-color, #0088cc);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 12px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 32px;
+            padding-top: 16px;
+            border-top: 1px solid var(--tg-theme-hint-color, #eeeeee);
+            font-size: 12px;
+            color: var(--tg-theme-hint-color, #999999);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚌 Obilet Tarama</h1>
+        <p class="subtitle">Niğde çıkış/dönüş rotaları için fiyat taraması</p>
+
+        <div class="error" id="error"></div>
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <div>Tarama başlatılıyor...</div>
+        </div>
+
+        <form id="scanForm">
+            <div class="form-group">
+                <label for="date">📅 Tarih</label>
+                <input type="date" id="date" name="date" required>
+                <div class="hint">Boş bırakılırsa yarın taranır</div>
+            </div>
+
+            <div class="form-group">
+                <label>📍 Şehirler</label>
+                <div class="city-chips" id="cityChips"></div>
+                <div class="hint">Seçim yapmazsanız tüm aktif rotalar taranır</div>
+            </div>
+
+            <div class="summary">
+                <div class="summary-title">📊 Tarama Özeti</div>
+                <div class="summary-item"><strong>Tarih:</strong> <span id="summaryDate">Yarın</span></div>
+                <div class="summary-item"><strong>Şehir:</strong> <span id="summaryCity">Tüm aktifler</span></div>
+                <div class="summary-item"><strong>Referans:</strong> Google Sheets - Guzergahlar</div>
+            </div>
+        </form>
+
+        <div class="footer">
+            Sonuçlar Google Sheets ve Telegram'a gönderilecek
+        </div>
+    </div>
+
+    <script>
+        // Telegram Web App başlat
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        tg.enableClosingConfirmation();
+
+        // Şehir listesi (Türkiye'nin büyük şehirleri)
+        const cities = [
+            'Ankara', 'İstanbul', 'İzmir', 'Antalya', 'Bursa',
+            'Adana', 'Konya', 'Gaziantep', 'Kayseri', 'Mersin',
+            'Eskişehir', 'Samsun', 'Denizli', 'Diyarbakır', 'Malatya'
+        ];
+
+        let selectedCities = [];
+
+        // Tarih inputunu ayarla (yarın)
+        const dateInput = document.getElementById('date');
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const tomorrowStr = tomorrow.toISOString().split('T')[0];
+        dateInput.value = tomorrowStr;
+        dateInput.min = new Date().toISOString().split('T')[0];
+
+        // Şehir chip'lerini oluştur
+        const cityChipsContainer = document.getElementById('cityChips');
+        cities.forEach(city => {
+            const chip = document.createElement('div');
+            chip.className = 'chip';
+            chip.textContent = city;
+            chip.onclick = () => toggleCity(city, chip);
+            cityChipsContainer.appendChild(chip);
+        });
+
+        // Şehir seçimi toggle
+        function toggleCity(city, chip) {
+            const index = selectedCities.indexOf(city);
+            if (index > -1) {
+                selectedCities.splice(index, 1);
+                chip.classList.remove('selected');
+            } else {
+                selectedCities.push(city);
+                chip.classList.add('selected');
+            }
+            updateSummary();
+            tg.HapticFeedback.impactOccurred('light');
+        }
+
+        // Özet güncelle
+        function updateSummary() {
+            const dateValue = dateInput.value;
+            const summaryDate = document.getElementById('summaryDate');
+            const summaryCity = document.getElementById('summaryCity');
+
+            if (dateValue) {
+                const date = new Date(dateValue + 'T00:00:00');
+                const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
+                summaryDate.textContent = date.toLocaleDateString('tr-TR', options);
+            } else {
+                summaryDate.textContent = 'Yarın';
+            }
+
+            if (selectedCities.length > 0) {
+                summaryCity.textContent = selectedCities.join(', ');
+            } else {
+                summaryCity.textContent = 'Tüm aktifler';
+            }
+        }
+
+        // Tarih değişince özet güncelle
+        dateInput.addEventListener('change', updateSummary);
+
+        // Ana butonu ayarla
+        tg.MainButton.setText('🚀 Taramayı Başlat');
+        tg.MainButton.onClick(submitForm);
+        tg.MainButton.show();
+
+        // Form gönder
+        async function submitForm() {
+            const errorDiv = document.getElementById('error');
+            const loadingDiv = document.getElementById('loading');
+            const form = document.getElementById('scanForm');
+
+            errorDiv.style.display = 'none';
+            loadingDiv.style.display = 'block';
+            form.style.display = 'none';
+            
+            tg.MainButton.showProgress();
+            tg.HapticFeedback.notificationOccurred('success');
+
+            try {
+                const targetDate = dateInput.value || '';
+                const targetCity = selectedCities.join(',') || '';
+
+                const response = await fetch('/api/scan', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Telegram-Init-Data': tg.initData
+                    },
+                    body: JSON.stringify({
+                        targetDate,
+                        targetCity,
+                        userId: tg.initDataUnsafe?.user?.id,
+                        userName: tg.initDataUnsafe?.user?.first_name
+                    })
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(result.error || 'Tarama başlatılamadı');
+                }
+
+                // Başarılı
+                tg.HapticFeedback.notificationOccurred('success');
+                tg.showAlert('✅ Tarama başlatıldı! Sonuçlar birkaç dakika içinde Telegram\'a gelecek.', () => {
+                    tg.close();
+                });
+
+            } catch (error) {
+                tg.HapticFeedback.notificationOccurred('error');
+                errorDiv.textContent = '❌ Hata: ' + error.message;
+                errorDiv.style.display = 'block';
+                loadingDiv.style.display = 'none';
+                form.style.display = 'block';
+                tg.MainButton.hideProgress();
+            }
+        }
+
+        // İlk özeti göster
+        updateSummary();
+
+        // Tema değişikliklerini dinle
+        tg.onEvent('themeChanged', () => {
+            console.log('Theme changed:', tg.colorScheme);
+        });
+    </script>
+</body>
+</html>
