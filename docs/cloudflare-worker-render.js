@@ -5,9 +5,11 @@
  * 
  * Gerekli Environment Variables (Cloudflare Workers Dashboard):
  * - TELEGRAM_BOT_TOKEN: Telegram bot token
- * - RENDER_TRIGGER_URL: https://obilet-sheet-checker.onrender.com/trigger
- * - RENDER_TRIGGER_SECRET: Render'da TRIGGER_SECRET olarak ayarlanacak token
  */
+
+// Render endpoint ve secret (statik)
+const RENDER_TRIGGER_URL = 'https://obilet-sheet-checker.onrender.com/trigger';
+const RENDER_TRIGGER_SECRET = 'de4cff41df9e8fddc36d0f6835c93c3f';
 
 export default {
   async fetch(request, env) {
@@ -58,11 +60,11 @@ export default {
       );
 
       // Render'ı çağır
-      const renderResponse = await fetch(env.RENDER_TRIGGER_URL, {
+      const renderResponse = await fetch(RENDER_TRIGGER_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${env.RENDER_TRIGGER_SECRET}`
+          'Authorization': `Bearer ${RENDER_TRIGGER_SECRET}`
         },
         body: JSON.stringify({
           targetDate: '', // Boş = yarın (default)

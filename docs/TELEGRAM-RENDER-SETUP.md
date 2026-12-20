@@ -23,15 +23,7 @@ Google Sheets
 Render Dashboard → `obilet-sheet-checker` → Environment → Add Environment Variable:
 
 ```bash
-TRIGGER_SECRET=your-random-secret-token-here
-```
-
-**TRIGGER_SECRET oluştur:**
-```bash
-# Windows PowerShell
-[System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([System.Guid]::NewGuid().ToString()))
-
-# Veya online: https://www.uuidgenerator.net/
+TRIGGER_SECRET=de4cff41df9e8fddc36d0f6835c93c3f
 ```
 
 **Mevcut değişkenler kontrol:**
@@ -60,13 +52,9 @@ https://dash.cloudflare.com → Workers & Pages → `obilet-telegram-trigger`
 
 **Settings → Variables → Add variable:**
 
-| Variable Name | Value | Encrypt? |
-|--------------|-------|----------|
-| `TELEGRAM_BOT_TOKEN` | `7416878227:AAE...` (mevcut) | ✅ Yes |
-| `RENDER_TRIGGER_URL` | `https://obilet-sheet-checker.onrender.com/trigger` | ❌ No |
-| `RENDER_TRIGGER_SECRET` | Render'da oluşturduğun `TRIGGER_SECRET` | ✅ Yes |
+Sadece `TELEGRAM_BOT_TOKEN` gerekli (zaten var, dokunma).
 
-**UYARI:** `RENDER_TRIGGER_SECRET`, Render'daki `TRIGGER_SECRET` ile aynı olmalı!
+**NOT:** `RENDER_TRIGGER_URL` ve `RENDER_TRIGGER_SECRET` artık kodda statik olarak yazılı.
 
 ### D. Deploy et
 
