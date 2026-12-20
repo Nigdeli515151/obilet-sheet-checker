@@ -492,18 +492,49 @@
         let routes = [];
         let selectedCities = [];
         let editingRouteIndex = null;
+        let availableCities = []; // Dinamik şehir listesi
 
-        // Şehir listesi
-        const cities = [
-            'Ankara', 'İstanbul', 'İzmir', 'Antalya', 'Bursa',
-            'Adana', 'Konya', 'Gaziantep', 'Kayseri', 'Mersin',
-            'Eskişehir', 'Samsun', 'Denizli', 'Diyarbakır', 'Malatya'
-        ];
+        // Şehir listesini yükle
+        async function loadCities() {
+            try {
+                const response = await fetch('/api/cities', {
+                    headers: { 'X-Telegram-Init-Data': tg.initData || 'demo' }
+                });
+                const data = await response.json();
+                availableCities = data.cities || [];
+                renderCityChips();
+            } catch (error) {
+                console.error('Şehirler yüklenemedi:', error);
+                // Fallback: Boş liste
+                availableCities = [];
+                renderCityChips();
+            }
+        }
+
+        // Şehir chip'lerini render et
+        function renderCityChips() {
+            const cityChipsContainer = document.getElementById('cityChips');
+            cityChipsContainer.innerHTML = '';
+            
+            if (availableCities.length === 0) {
+                cityChipsContainer.innerHTML = '<div class="hint">Henüz güzergah eklenmemiş</div>';
+                return;
+            }
+            
+            availableCities.forEach(city => {
+                const chip = document.createElement('div');
+                chip.className = 'chip';
+                chip.textContent = city;
+                chip.onclick = () => toggleCity(city, chip);
+                cityChipsContainer.appendChild(chip);
+            });
+        }
 
         // Initialize
         initTabs();
         initScanTab();
         initRoutesTab();
+        loadCities(); // Şehirleri yükle
 
         // Tab switching
         function initTabs() {
@@ -536,15 +567,6 @@
             tomorrow.setDate(tomorrow.getDate() + 1);
             dateInput.value = tomorrow.toISOString().split('T')[0];
             dateInput.min = new Date().toISOString().split('T')[0];
-
-            const cityChipsContainer = document.getElementById('cityChips');
-            cities.forEach(city => {
-                const chip = document.createElement('div');
-                chip.className = 'chip';
-                chip.textContent = city;
-                chip.onclick = () => toggleCity(city, chip);
-                cityChipsContainer.appendChild(chip);
-            });
 
             dateInput.addEventListener('change', updateScanSummary);
             
@@ -592,7 +614,7 @@
         async function loadRoutesForSummary() {
             try {
                 const response = await fetch('/api/routes', {
-                    headers: { 'X-Telegram-Init-Data': tg.initData }
+                    headers: { 'X-Telegram-Init-Data': tg.initData || 'demo' }
                 });
                 const data = await response.json();
                 const activeCount = data.routes.filter(r => r.aktif).length;
@@ -622,7 +644,7 @@
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'X-Telegram-Init-Data': tg.initData
+                        'X-Telegram-Init-Data': tg.initData || 'demo'
                     },
                     body: JSON.stringify({ targetDate, targetCity })
                 });
@@ -778,6 +800,7 @@
                 tg.HapticFeedback.notificationOccurred('success');
                 closeRouteModal();
                 await loadRoutes();
+                await loadCities(); // Şehir listesini güncelle
 
                 const successDiv = document.getElementById('routes-success');
                 successDiv.textContent = '✅ Güzergah kaydedildi';
@@ -842,6 +865,7 @@
 
                     tg.HapticFeedback.notificationOccurred('success');
                     await loadRoutes();
+                    await loadCities(); // Şehir listesini güncelle
 
                     const successDiv = document.getElementById('routes-success');
                     successDiv.textContent = '✅ Güzergah silindi';

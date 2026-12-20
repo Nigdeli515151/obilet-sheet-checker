@@ -368,6 +368,41 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // API: Şehir listesi (GET) - Güzergahlardan benzersiz şehirleri al
+  if (req.method === 'GET' && req.url === '/api/cities') {
+    try {
+      const initData = req.headers['x-telegram-init-data'];
+      
+      // Demo mode: initData 'demo' ise bypass et
+      if (initData !== 'demo') {
+        const user = validateTelegramWebAppData(initData);
+        
+        if (!user) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Unauthorized' }));
+          return;
+        }
+      }
+
+      const routes = await readRoutesFromSheets();
+      
+      // Benzersiz şehir listesi
+      const cities = [...new Set(routes.map(r => r.varis))].sort((a, b) => 
+        a.toLocaleLowerCase('tr-TR').localeCompare(b.toLocaleLowerCase('tr-TR'), 'tr-TR')
+      );
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, cities }));
+
+    } catch (error) {
+      console.error('API cities GET error:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Şehirler yüklenemedi' }));
+    }
+    
+    return;
+  }
+
   // API: Güzergahları oku (GET)
   if (req.method === 'GET' && req.url === '/api/routes') {
     try {
