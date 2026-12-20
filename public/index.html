@@ -29,10 +29,6 @@
             --text: #212529;
             --text-secondary: #6c757d;
             --text-tertiary: #adb5bd;
-            --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
-            --shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.1);
-            --shadow-md: 0 4px 12px 0 rgba(0, 0, 0, 0.12);
-            --shadow-lg: 0 8px 24px 0 rgba(0, 0, 0, 0.15);
             --header-height: 64px;
             --bottom-nav-height: 60px;
         }
@@ -68,7 +64,6 @@
             justify-content: space-between;
             padding: 0 20px;
             z-index: 100;
-            box-shadow: var(--shadow-sm);
         }
 
         .logo {
@@ -133,7 +128,6 @@
         }
 
         .content {
-            max-width: 1200px;
             margin: 0 auto;
             padding: 20px;
         }
@@ -151,7 +145,6 @@
             justify-content: space-around;
             align-items: center;
             z-index: 100;
-            box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.05);
         }
 
         .nav-item {
@@ -224,10 +217,8 @@
         .card {
             background: var(--bg);
             border-radius: 16px;
-            border: 1px solid var(--border);
             padding: 20px;
             margin-bottom: 16px;
-            box-shadow: var(--shadow-sm);
         }
 
         .card-title {
@@ -250,7 +241,6 @@
             border-radius: 16px;
             padding: 20px;
             color: white;
-            box-shadow: var(--shadow);
         }
 
         .stat-card:nth-child(2) {
@@ -302,7 +292,6 @@
         .input:focus, .select:focus {
             outline: none;
             border-color: var(--obilet-red);
-            box-shadow: 0 0 0 3px var(--obilet-red-light);
         }
 
         .input:disabled, .select:disabled {
@@ -328,7 +317,7 @@
             padding: 8px 14px;
             font-size: 13px;
             font-weight: 600;
-            border: 2px solid var(--border);
+            border: 1px solid var(--border);
             border-radius: 20px;
             background: var(--bg);
             color: var(--text-secondary);
@@ -376,30 +365,16 @@
         .btn-primary {
             background: var(--obilet-red);
             color: white;
-            box-shadow: 0 4px 12px rgba(227, 6, 19, 0.3);
-        }
-
-        .btn-primary:hover:not(:disabled) {
-            background: var(--obilet-red-dark);
         }
 
         .btn-secondary {
             background: var(--bg-secondary);
             color: var(--text);
-            border: 1px solid var(--border);
-        }
-
-        .btn-secondary:hover:not(:disabled) {
-            background: var(--bg-tertiary);
         }
 
         .btn-danger {
             background: var(--obilet-red);
             color: white;
-        }
-
-        .btn-danger:hover:not(:disabled) {
-            background: var(--obilet-red-dark);
         }
 
         .btn-icon {
@@ -450,10 +425,6 @@
             border-bottom: none;
         }
 
-        tr:active {
-            background: var(--bg-secondary);
-        }
-
         /* Badge */
         .badge {
             display: inline-flex;
@@ -501,13 +472,11 @@
         .alert-success {
             background: var(--success-light);
             color: var(--success);
-            border: 1px solid var(--success);
         }
 
         .alert-error {
             background: var(--danger-light);
             color: var(--danger);
-            border: 1px solid var(--danger);
         }
 
         /* Loading */
@@ -552,7 +521,6 @@
             max-width: 400px;
             max-height: 85vh;
             overflow-y: auto;
-            box-shadow: var(--shadow-lg);
         }
 
         .modal-header {
@@ -658,7 +626,6 @@
             border: none;
             font-size: 24px;
             cursor: pointer;
-            box-shadow: 0 4px 16px rgba(227, 6, 19, 0.4);
             z-index: 50;
             display: flex;
             align-items: center;
@@ -704,7 +671,6 @@
                 width: 280px;
                 height: calc(100vh - var(--header-height));
                 background: var(--bg);
-                border-right: 1px solid var(--border);
                 padding: 24px;
                 overflow-y: auto;
             }
@@ -725,10 +691,6 @@
             .desktop-nav .nav-item svg {
                 width: 20px;
                 height: 20px;
-            }
-
-            .desktop-nav .nav-item:hover {
-                background: var(--bg-secondary);
             }
 
             .desktop-nav .nav-item.active {
@@ -792,12 +754,7 @@
     <!-- Header -->
     <header class="header">
         <div class="logo">
-            <!-- Obilet Logo SVG (placeholder - replace with actual logo) -->
-            <svg class="logo-svg" viewBox="0 0 120 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <rect x="0" y="8" width="24" height="24" rx="4" fill="#E30613"/>
-                <text x="30" y="28" font-family="Inter" font-size="20" font-weight="800" fill="#E30613">obilet</text>
-            </svg>
-            <span class="logo-text">Control Panel</span>
+            <img src="obilet-logo-beyaz-zemin.webp">
         </div>
         <div class="header-actions">
             <div class="status-badge">
