@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Obilet Tarama</title>
+    <title>Obilet Yönetim</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
         * {
@@ -14,30 +14,72 @@
 
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: var(--tg-theme-bg-color, #ffffff);
+            background: var(--tg-theme-bg-color, #f5f5f5);
             color: var(--tg-theme-text-color, #000000);
-            padding: 16px;
             line-height: 1.5;
         }
 
         .container {
-            max-width: 500px;
+            max-width: 600px;
             margin: 0 auto;
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            background: var(--tg-theme-bg-color, #ffffff);
+            border-bottom: 1px solid var(--tg-theme-hint-color, #e0e0e0);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .tab {
+            flex: 1;
+            padding: 16px;
+            text-align: center;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--tg-theme-hint-color, #999999);
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s;
+        }
+
+        .tab.active {
+            color: var(--tg-theme-button-color, #0088cc);
+            border-bottom-color: var(--tg-theme-button-color, #0088cc);
+        }
+
+        .tab-content {
+            display: none;
+            padding: 16px;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Header */
+        .header {
+            padding: 20px 16px;
+            background: var(--tg-theme-secondary-bg-color, #ffffff);
+            border-bottom: 1px solid var(--tg-theme-hint-color, #e0e0e0);
         }
 
         h1 {
             font-size: 24px;
             font-weight: 600;
-            margin-bottom: 8px;
+            margin-bottom: 4px;
             color: var(--tg-theme-text-color, #000000);
         }
 
         .subtitle {
             font-size: 14px;
             color: var(--tg-theme-hint-color, #999999);
-            margin-bottom: 24px;
         }
 
+        /* Form Group */
         .form-group {
             margin-bottom: 20px;
         }
@@ -52,6 +94,7 @@
 
         input[type="date"],
         input[type="text"],
+        input[type="number"],
         select {
             width: 100%;
             padding: 12px;
@@ -63,8 +106,7 @@
             transition: border-color 0.2s;
         }
 
-        input[type="date"]:focus,
-        input[type="text"]:focus,
+        input:focus,
         select:focus {
             outline: none;
             border-color: var(--tg-theme-button-color, #0088cc);
@@ -76,6 +118,7 @@
             margin-top: 4px;
         }
 
+        /* City Chips */
         .city-chips {
             display: flex;
             flex-wrap: wrap;
@@ -105,11 +148,96 @@
             border-color: var(--tg-theme-button-color, #0088cc);
         }
 
+        /* Route List */
+        .route-list {
+            margin-top: 16px;
+        }
+
+        .route-item {
+            background: var(--tg-theme-secondary-bg-color, #ffffff);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .route-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .route-name {
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .route-active {
+            padding: 4px 8px;
+            font-size: 12px;
+            border-radius: 12px;
+            font-weight: 500;
+        }
+
+        .route-active.active {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .route-active.inactive {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .route-info {
+            font-size: 14px;
+            color: var(--tg-theme-hint-color, #666666);
+            margin-bottom: 12px;
+        }
+
+        .route-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 10px;
+            font-size: 14px;
+            font-weight: 500;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-primary {
+            background: var(--tg-theme-button-color, #0088cc);
+            color: var(--tg-theme-button-text-color, #ffffff);
+        }
+
+        .btn-secondary {
+            background: var(--tg-theme-secondary-bg-color, #e0e0e0);
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .btn-danger {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn:active {
+            transform: scale(0.97);
+        }
+
+        /* Summary */
         .summary {
             background: var(--tg-theme-secondary-bg-color, #f9f9f9);
             border-radius: 8px;
             padding: 16px;
-            margin-top: 24px;
+            margin-top: 16px;
         }
 
         .summary-title {
@@ -129,19 +257,10 @@
             color: var(--tg-theme-link-color, #0088cc);
         }
 
-        .error {
-            background: #ffebee;
-            color: #c62828;
-            padding: 12px;
-            border-radius: 8px;
-            font-size: 14px;
-            margin-bottom: 16px;
-            display: none;
-        }
-
+        /* Loading */
         .loading {
             text-align: center;
-            padding: 20px;
+            padding: 40px 20px;
             display: none;
         }
 
@@ -160,87 +279,283 @@
             100% { transform: rotate(360deg); }
         }
 
-        .footer {
+        /* Error/Success */
+        .message {
+            padding: 12px;
+            border-radius: 8px;
+            font-size: 14px;
+            margin-bottom: 16px;
+            display: none;
+        }
+
+        .message.error {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .message.success {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        /* Empty State */
+        .empty-state {
             text-align: center;
-            margin-top: 32px;
-            padding-top: 16px;
-            border-top: 1px solid var(--tg-theme-hint-color, #eeeeee);
-            font-size: 12px;
+            padding: 40px 20px;
             color: var(--tg-theme-hint-color, #999999);
+        }
+
+        .empty-icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+        }
+
+        /* Add Button */
+        .fab {
+            position: fixed;
+            bottom: 80px;
+            right: 20px;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: var(--tg-theme-button-color, #0088cc);
+            color: white;
+            border: none;
+            font-size: 24px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            z-index: 50;
+        }
+
+        .fab:active {
+            transform: scale(0.95);
+        }
+
+        /* Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 200;
+            overflow-y: auto;
+        }
+
+        .modal.active {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .modal-content {
+            background: var(--tg-theme-bg-color, #ffffff);
+            border-radius: 12px;
+            padding: 20px;
+            width: 100%;
+            max-width: 400px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .modal-header {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 16px;
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <h1>🚌 Obilet Tarama</h1>
-        <p class="subtitle">Niğde çıkış/dönüş rotaları için fiyat taraması</p>
-
-        <div class="error" id="error"></div>
-        <div class="loading" id="loading">
-            <div class="spinner"></div>
-            <div>Tarama başlatılıyor...</div>
+        <!-- Tabs -->
+        <div class="tabs">
+            <div class="tab active" data-tab="scan">🚀 Tarama</div>
+            <div class="tab" data-tab="routes">📍 Güzergahlar</div>
         </div>
 
-        <form id="scanForm">
-            <div class="form-group">
-                <label for="date">📅 Tarih</label>
-                <input type="date" id="date" name="date" required>
-                <div class="hint">Boş bırakılırsa yarın taranır</div>
+        <!-- Tab: Tarama -->
+        <div class="tab-content active" id="scan-tab">
+            <div class="header">
+                <h1>🚌 Obilet Tarama</h1>
+                <p class="subtitle">Niğde çıkış/dönüş rotaları</p>
             </div>
 
-            <div class="form-group">
-                <label>📍 Şehirler</label>
-                <div class="city-chips" id="cityChips"></div>
-                <div class="hint">Seçim yapmazsanız tüm aktif rotalar taranır</div>
+            <div class="message error" id="scan-error"></div>
+            <div class="loading" id="scan-loading">
+                <div class="spinner"></div>
+                <div>Tarama başlatılıyor...</div>
             </div>
 
-            <div class="summary">
-                <div class="summary-title">📊 Tarama Özeti</div>
-                <div class="summary-item"><strong>Tarih:</strong> <span id="summaryDate">Yarın</span></div>
-                <div class="summary-item"><strong>Şehir:</strong> <span id="summaryCity">Tüm aktifler</span></div>
-                <div class="summary-item"><strong>Referans:</strong> Google Sheets - Guzergahlar</div>
-            </div>
-        </form>
+            <form id="scanForm">
+                <div class="form-group">
+                    <label for="date">📅 Tarih</label>
+                    <input type="date" id="date" name="date">
+                    <div class="hint">Boş bırakılırsa yarın taranır</div>
+                </div>
 
-        <div class="footer">
-            Sonuçlar Google Sheets ve Telegram'a gönderilecek
+                <div class="form-group">
+                    <label>📍 Şehirler</label>
+                    <div class="city-chips" id="cityChips"></div>
+                    <div class="hint">Seçim yapmazsanız tüm aktif rotalar taranır</div>
+                </div>
+
+                <div class="summary">
+                    <div class="summary-title">📊 Tarama Özeti</div>
+                    <div class="summary-item"><strong>Tarih:</strong> <span id="summaryDate">Yarın</span></div>
+                    <div class="summary-item"><strong>Şehir:</strong> <span id="summaryCity">Tüm aktifler</span></div>
+                    <div class="summary-item"><strong>Aktif Rota:</strong> <span id="summaryRouteCount">-</span></div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Tab: Güzergahlar -->
+        <div class="tab-content" id="routes-tab">
+            <div class="header">
+                <h1>📍 Güzergah Yönetimi</h1>
+                <p class="subtitle">Google Sheets senkronizasyonu</p>
+            </div>
+
+            <div class="message error" id="routes-error"></div>
+            <div class="message success" id="routes-success"></div>
+            <div class="loading" id="routes-loading">
+                <div class="spinner"></div>
+                <div>Güzergahlar yükleniyor...</div>
+            </div>
+
+            <div class="route-list" id="routeList"></div>
+
+            <div class="empty-state" id="emptyState" style="display:none;">
+                <div class="empty-icon">📍</div>
+                <div>Henüz güzergah yok</div>
+                <div class="hint">Yeni güzergah eklemek için + butonuna tıklayın</div>
+            </div>
+
+            <button class="fab" id="addRouteBtn" title="Yeni Güzergah Ekle">+</button>
+        </div>
+    </div>
+
+    <!-- Modal: Add/Edit Route -->
+    <div class="modal" id="routeModal">
+        <div class="modal-content">
+            <div class="modal-header" id="modalTitle">Yeni Güzergah</div>
+            
+            <form id="routeForm">
+                <div class="form-group">
+                    <label for="routeCity">Şehir Adı</label>
+                    <input type="text" id="routeCity" required placeholder="Örn: Ankara">
+                </div>
+
+                <div class="form-group">
+                    <label for="routeCityId">Şehir ID</label>
+                    <input type="number" id="routeCityId" required placeholder="Örn: 1">
+                    <div class="hint">Obilet şehir ID'si</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="routePrice">Referans Fiyat (TL)</label>
+                    <input type="number" id="routePrice" required placeholder="Örn: 200">
+                    <div class="hint">Bu fiyatın altındaki seferler bildirilir</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="routeActive">Durum</label>
+                    <select id="routeActive">
+                        <option value="true">✅ Aktif</option>
+                        <option value="false">❌ Pasif</option>
+                    </select>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary" id="cancelRouteBtn">İptal</button>
+                    <button type="submit" class="btn btn-primary" id="saveRouteBtn">Kaydet</button>
+                </div>
+            </form>
         </div>
     </div>
 
     <script>
-        // Telegram Web App başlat
         const tg = window.Telegram.WebApp;
         tg.expand();
         tg.enableClosingConfirmation();
 
-        // Şehir listesi (Türkiye'nin büyük şehirleri)
+        // Global state
+        let routes = [];
+        let selectedCities = [];
+        let editingRouteIndex = null;
+
+        // Şehir listesi
         const cities = [
             'Ankara', 'İstanbul', 'İzmir', 'Antalya', 'Bursa',
             'Adana', 'Konya', 'Gaziantep', 'Kayseri', 'Mersin',
             'Eskişehir', 'Samsun', 'Denizli', 'Diyarbakır', 'Malatya'
         ];
 
-        let selectedCities = [];
+        // Initialize
+        initTabs();
+        initScanTab();
+        initRoutesTab();
 
-        // Tarih inputunu ayarla (yarın)
-        const dateInput = document.getElementById('date');
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        const tomorrowStr = tomorrow.toISOString().split('T')[0];
-        dateInput.value = tomorrowStr;
-        dateInput.min = new Date().toISOString().split('T')[0];
+        // Tab switching
+        function initTabs() {
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.addEventListener('click', () => {
+                    const tabName = tab.dataset.tab;
+                    
+                    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                    
+                    tab.classList.add('active');
+                    document.getElementById(tabName + '-tab').classList.add('active');
+                    
+                    if (tabName === 'routes') {
+                        loadRoutes();
+                        tg.MainButton.hide();
+                    } else {
+                        tg.MainButton.show();
+                    }
+                    
+                    tg.HapticFeedback.impactOccurred('light');
+                });
+            });
+        }
 
-        // Şehir chip'lerini oluştur
-        const cityChipsContainer = document.getElementById('cityChips');
-        cities.forEach(city => {
-            const chip = document.createElement('div');
-            chip.className = 'chip';
-            chip.textContent = city;
-            chip.onclick = () => toggleCity(city, chip);
-            cityChipsContainer.appendChild(chip);
-        });
+        // Scan Tab
+        function initScanTab() {
+            const dateInput = document.getElementById('date');
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            dateInput.value = tomorrow.toISOString().split('T')[0];
+            dateInput.min = new Date().toISOString().split('T')[0];
 
-        // Şehir seçimi toggle
+            const cityChipsContainer = document.getElementById('cityChips');
+            cities.forEach(city => {
+                const chip = document.createElement('div');
+                chip.className = 'chip';
+                chip.textContent = city;
+                chip.onclick = () => toggleCity(city, chip);
+                cityChipsContainer.appendChild(chip);
+            });
+
+            dateInput.addEventListener('change', updateScanSummary);
+            
+            tg.MainButton.setText('🚀 Taramayı Başlat');
+            tg.MainButton.onClick(submitScan);
+            tg.MainButton.show();
+
+            // Load routes for count
+            loadRoutesForSummary();
+        }
+
         function toggleCity(city, chip) {
             const index = selectedCities.indexOf(city);
             if (index > -1) {
@@ -250,13 +565,12 @@
                 selectedCities.push(city);
                 chip.classList.add('selected');
             }
-            updateSummary();
+            updateScanSummary();
             tg.HapticFeedback.impactOccurred('light');
         }
 
-        // Özet güncelle
-        function updateSummary() {
-            const dateValue = dateInput.value;
+        function updateScanSummary() {
+            const dateValue = document.getElementById('date').value;
             const summaryDate = document.getElementById('summaryDate');
             const summaryCity = document.getElementById('summaryCity');
 
@@ -275,18 +589,22 @@
             }
         }
 
-        // Tarih değişince özet güncelle
-        dateInput.addEventListener('change', updateSummary);
+        async function loadRoutesForSummary() {
+            try {
+                const response = await fetch('/api/routes', {
+                    headers: { 'X-Telegram-Init-Data': tg.initData }
+                });
+                const data = await response.json();
+                const activeCount = data.routes.filter(r => r.aktif).length;
+                document.getElementById('summaryRouteCount').textContent = activeCount;
+            } catch (error) {
+                document.getElementById('summaryRouteCount').textContent = '-';
+            }
+        }
 
-        // Ana butonu ayarla
-        tg.MainButton.setText('🚀 Taramayı Başlat');
-        tg.MainButton.onClick(submitForm);
-        tg.MainButton.show();
-
-        // Form gönder
-        async function submitForm() {
-            const errorDiv = document.getElementById('error');
-            const loadingDiv = document.getElementById('loading');
+        async function submitScan() {
+            const errorDiv = document.getElementById('scan-error');
+            const loadingDiv = document.getElementById('scan-loading');
             const form = document.getElementById('scanForm');
 
             errorDiv.style.display = 'none';
@@ -297,7 +615,7 @@
             tg.HapticFeedback.notificationOccurred('success');
 
             try {
-                const targetDate = dateInput.value || '';
+                const targetDate = document.getElementById('date').value || '';
                 const targetCity = selectedCities.join(',') || '';
 
                 const response = await fetch('/api/scan', {
@@ -306,12 +624,7 @@
                         'Content-Type': 'application/json',
                         'X-Telegram-Init-Data': tg.initData
                     },
-                    body: JSON.stringify({
-                        targetDate,
-                        targetCity,
-                        userId: tg.initDataUnsafe?.user?.id,
-                        userName: tg.initDataUnsafe?.user?.first_name
-                    })
+                    body: JSON.stringify({ targetDate, targetCity })
                 });
 
                 const result = await response.json();
@@ -320,7 +633,6 @@
                     throw new Error(result.error || 'Tarama başlatılamadı');
                 }
 
-                // Başarılı
                 tg.HapticFeedback.notificationOccurred('success');
                 tg.showAlert('✅ Tarama başlatıldı! Sonuçlar birkaç dakika içinde Telegram\'a gelecek.', () => {
                     tg.close();
@@ -328,7 +640,7 @@
 
             } catch (error) {
                 tg.HapticFeedback.notificationOccurred('error');
-                errorDiv.textContent = '❌ Hata: ' + error.message;
+                errorDiv.textContent = '❌ ' + error.message;
                 errorDiv.style.display = 'block';
                 loadingDiv.style.display = 'none';
                 form.style.display = 'block';
@@ -336,13 +648,216 @@
             }
         }
 
-        // İlk özeti göster
-        updateSummary();
+        // Routes Tab
+        function initRoutesTab() {
+            document.getElementById('addRouteBtn').addEventListener('click', () => {
+                editingRouteIndex = null;
+                openRouteModal();
+            });
 
-        // Tema değişikliklerini dinle
-        tg.onEvent('themeChanged', () => {
-            console.log('Theme changed:', tg.colorScheme);
-        });
+            document.getElementById('cancelRouteBtn').addEventListener('click', closeRouteModal);
+            document.getElementById('routeForm').addEventListener('submit', saveRoute);
+        }
+
+        async function loadRoutes() {
+            const loadingDiv = document.getElementById('routes-loading');
+            const listDiv = document.getElementById('routeList');
+            const emptyDiv = document.getElementById('emptyState');
+            const errorDiv = document.getElementById('routes-error');
+
+            loadingDiv.style.display = 'block';
+            listDiv.innerHTML = '';
+            emptyDiv.style.display = 'none';
+            errorDiv.style.display = 'none';
+
+            try {
+                const response = await fetch('/api/routes', {
+                    headers: { 'X-Telegram-Init-Data': tg.initData }
+                });
+
+                if (!response.ok) throw new Error('Güzergahlar yüklenemedi');
+
+                const data = await response.json();
+                routes = data.routes;
+
+                loadingDiv.style.display = 'none';
+
+                if (routes.length === 0) {
+                    emptyDiv.style.display = 'block';
+                } else {
+                    renderRoutes();
+                }
+
+            } catch (error) {
+                loadingDiv.style.display = 'none';
+                errorDiv.textContent = '❌ ' + error.message;
+                errorDiv.style.display = 'block';
+            }
+        }
+
+        function renderRoutes() {
+            const listDiv = document.getElementById('routeList');
+            listDiv.innerHTML = '';
+
+            routes.forEach((route, index) => {
+                const item = document.createElement('div');
+                item.className = 'route-item';
+                
+                item.innerHTML = `
+                    <div class="route-header">
+                        <div class="route-name">${route.varis}</div>
+                        <div class="route-active ${route.aktif ? 'active' : 'inactive'}">
+                            ${route.aktif ? '✅ Aktif' : '❌ Pasif'}
+                        </div>
+                    </div>
+                    <div class="route-info">
+                        ID: ${route.varisId} • Referans: ${route.referansFiyat} TL
+                    </div>
+                    <div class="route-actions">
+                        <button class="btn btn-secondary" onclick="editRoute(${index})">✏️ Düzenle</button>
+                        <button class="btn btn-secondary" onclick="toggleRouteActive(${index})">
+                            ${route.aktif ? '❌ Pasif Yap' : '✅ Aktif Yap'}
+                        </button>
+                        <button class="btn btn-danger" onclick="deleteRoute(${index})">🗑️</button>
+                    </div>
+                `;
+
+                listDiv.appendChild(item);
+            });
+        }
+
+        function openRouteModal(route = null) {
+            const modal = document.getElementById('routeModal');
+            const title = document.getElementById('modalTitle');
+            
+            if (route) {
+                title.textContent = 'Güzergah Düzenle';
+                document.getElementById('routeCity').value = route.varis;
+                document.getElementById('routeCityId').value = route.varisId;
+                document.getElementById('routePrice').value = route.referansFiyat;
+                document.getElementById('routeActive').value = route.aktif.toString();
+            } else {
+                title.textContent = 'Yeni Güzergah';
+                document.getElementById('routeForm').reset();
+            }
+
+            modal.classList.add('active');
+            tg.HapticFeedback.impactOccurred('light');
+        }
+
+        function closeRouteModal() {
+            document.getElementById('routeModal').classList.remove('active');
+            editingRouteIndex = null;
+        }
+
+        async function saveRoute(e) {
+            e.preventDefault();
+
+            const route = {
+                varis: document.getElementById('routeCity').value,
+                varisId: document.getElementById('routeCityId').value,
+                referansFiyat: Number(document.getElementById('routePrice').value),
+                aktif: document.getElementById('routeActive').value === 'true'
+            };
+
+            try {
+                const response = await fetch('/api/routes', {
+                    method: editingRouteIndex !== null ? 'PUT' : 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Telegram-Init-Data': tg.initData
+                    },
+                    body: JSON.stringify({
+                        ...route,
+                        index: editingRouteIndex
+                    })
+                });
+
+                if (!response.ok) throw new Error('Kaydetme başarısız');
+
+                tg.HapticFeedback.notificationOccurred('success');
+                closeRouteModal();
+                await loadRoutes();
+
+                const successDiv = document.getElementById('routes-success');
+                successDiv.textContent = '✅ Güzergah kaydedildi';
+                successDiv.style.display = 'block';
+                setTimeout(() => successDiv.style.display = 'none', 3000);
+
+            } catch (error) {
+                tg.HapticFeedback.notificationOccurred('error');
+                const errorDiv = document.getElementById('routes-error');
+                errorDiv.textContent = '❌ ' + error.message;
+                errorDiv.style.display = 'block';
+            }
+        }
+
+        window.editRoute = function(index) {
+            editingRouteIndex = index;
+            openRouteModal(routes[index]);
+        };
+
+        window.toggleRouteActive = async function(index) {
+            const route = routes[index];
+            route.aktif = !route.aktif;
+
+            try {
+                const response = await fetch('/api/routes', {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Telegram-Init-Data': tg.initData
+                    },
+                    body: JSON.stringify({ ...route, index })
+                });
+
+                if (!response.ok) throw new Error('Güncelleme başarısız');
+
+                tg.HapticFeedback.notificationOccurred('success');
+                await loadRoutes();
+
+            } catch (error) {
+                tg.HapticFeedback.notificationOccurred('error');
+                const errorDiv = document.getElementById('routes-error');
+                errorDiv.textContent = '❌ ' + error.message;
+                errorDiv.style.display = 'block';
+            }
+        };
+
+        window.deleteRoute = function(index) {
+            tg.showConfirm('Bu güzergahı silmek istediğinize emin misiniz?', async (confirmed) => {
+                if (!confirmed) return;
+
+                try {
+                    const response = await fetch('/api/routes', {
+                        method: 'DELETE',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-Telegram-Init-Data': tg.initData
+                        },
+                        body: JSON.stringify({ index })
+                    });
+
+                    if (!response.ok) throw new Error('Silme başarısız');
+
+                    tg.HapticFeedback.notificationOccurred('success');
+                    await loadRoutes();
+
+                    const successDiv = document.getElementById('routes-success');
+                    successDiv.textContent = '✅ Güzergah silindi';
+                    successDiv.style.display = 'block';
+                    setTimeout(() => successDiv.style.display = 'none', 3000);
+
+                } catch (error) {
+                    tg.HapticFeedback.notificationOccurred('error');
+                    const errorDiv = document.getElementById('routes-error');
+                    errorDiv.textContent = '❌ ' + error.message;
+                    errorDiv.style.display = 'block';
+                }
+            });
+        };
+
+        updateScanSummary();
     </script>
 </body>
 </html>

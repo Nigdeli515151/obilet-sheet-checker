@@ -12,10 +12,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { getSheetsClient } from './index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const SHEET_ID = process.env.SHEET_ID;
+const SHEET_INPUT_NAME = 'Guzergahlar';
 const PORT = Number(process.env.BOT_PORT || 3000);
 
 if (!TELEGRAM_BOT_TOKEN) {
@@ -89,6 +92,65 @@ function validateTelegramWebAppData(initData) {
     console.error('Telegram WebApp data validation error:', error);
     return null;
   }
+}
+
+/**
+ * Google Sheets'ten güzergahları oku
+ */
+async function readRoutesFromSheets() {
+  const sheets = await getSheetsClient();
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SHEET_ID,
+    range: `${SHEET_INPUT_NAME}!A:D`
+  });
+  
+  const rows = res.data.values || [];
+  if (rows.length <= 1) return [];
+  
+  return rows.slice(1).map((row, index) => {
+    const aktifRaw = String(row[3] || '').trim().toLowerCase();
+    return {
+      index,
+      varis: String(row[0] || '').trim(),
+      varisId: String(row[1] || '').trim(),
+      referansFiyat: Number(row[2] || 0),
+      aktif:
+        aktifRaw === 'true' ||
+        aktifRaw === 'evet' ||
+        aktifRaw === '1' ||
+        aktifRaw === 'x' ||
+        aktifRaw === 'aktif'
+    };
+  });
+}
+
+/**
+ * Google Sheets'e güzergahları yaz
+ */
+async function writeRoutesToSheets(routes) {
+  const sheets = await getSheetsClient();
+  
+  const rows = [
+    ['Varis', 'VarisID', 'ReferansFiyat', 'Aktif'],
+    ...routes.map(r => [
+      r.varis,
+      r.varisId,
+      r.referansFiyat,
+      r.aktif ? 'true' : 'false'
+    ])
+  ];
+  
+  await sheets.spreadsheets.values.clear({
+    spreadsheetId: SHEET_ID,
+    range: `${SHEET_INPUT_NAME}!A:D`
+  });
+  
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SHEET_ID,
+    range: `${SHEET_INPUT_NAME}!A1`,
+    valueInputOption: 'RAW',
+    requestBody: { values: rows }
+  });
 }
 
 /**
@@ -216,6 +278,163 @@ const server = http.createServer(async (req, res) => {
       console.error('API scan error:', error);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Internal server error' }));
+    }
+    
+    return;
+  }
+
+  // API: Güzergahları oku (GET)
+  if (req.method === 'GET' && req.url === '/api/routes') {
+    try {
+      const initData = req.headers['x-telegram-init-data'];
+      const user = validateTelegramWebAppData(initData);
+      
+      if (!user) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+
+      const routes = await readRoutesFromSheets();
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, routes }));
+
+    } catch (error) {
+      console.error('API routes GET error:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Güzergahlar okunamadı' }));
+    }
+    
+    return;
+  }
+
+  // API: Güzergah ekle (POST)
+  if (req.method === 'POST' && req.url === '/api/routes') {
+    let body = '';
+    
+    for await (const chunk of req) {
+      body += chunk.toString();
+    }
+
+    try {
+      const data = JSON.parse(body);
+      const initData = req.headers['x-telegram-init-data'];
+      const user = validateTelegramWebAppData(initData);
+      
+      if (!user) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+
+      const routes = await readRoutesFromSheets();
+      
+      // Yeni güzergah ekle
+      routes.push({
+        varis: data.varis,
+        varisId: data.varisId,
+        referansFiyat: data.referansFiyat,
+        aktif: data.aktif
+      });
+
+      await writeRoutesToSheets(routes);
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, message: 'Güzergah eklendi' }));
+
+    } catch (error) {
+      console.error('API routes POST error:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Güzergah eklenemedi' }));
+    }
+    
+    return;
+  }
+
+  // API: Güzergah güncelle (PUT)
+  if (req.method === 'PUT' && req.url === '/api/routes') {
+    let body = '';
+    
+    for await (const chunk of req) {
+      body += chunk.toString();
+    }
+
+    try {
+      const data = JSON.parse(body);
+      const initData = req.headers['x-telegram-init-data'];
+      const user = validateTelegramWebAppData(initData);
+      
+      if (!user) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+
+      const routes = await readRoutesFromSheets();
+      
+      if (data.index >= 0 && data.index < routes.length) {
+        routes[data.index] = {
+          varis: data.varis,
+          varisId: data.varisId,
+          referansFiyat: data.referansFiyat,
+          aktif: data.aktif
+        };
+
+        await writeRoutesToSheets(routes);
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, message: 'Güzergah güncellendi' }));
+      } else {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Güzergah bulunamadı' }));
+      }
+
+    } catch (error) {
+      console.error('API routes PUT error:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Güzergah güncellenemedi' }));
+    }
+    
+    return;
+  }
+
+  // API: Güzergah sil (DELETE)
+  if (req.method === 'DELETE' && req.url === '/api/routes') {
+    let body = '';
+    
+    for await (const chunk of req) {
+      body += chunk.toString();
+    }
+
+    try {
+      const data = JSON.parse(body);
+      const initData = req.headers['x-telegram-init-data'];
+      const user = validateTelegramWebAppData(initData);
+      
+      if (!user) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+
+      const routes = await readRoutesFromSheets();
+      
+      if (data.index >= 0 && data.index < routes.length) {
+        routes.splice(data.index, 1);
+        await writeRoutesToSheets(routes);
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, message: 'Güzergah silindi' }));
+      } else {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Güzergah bulunamadı' }));
+      }
+
+    } catch (error) {
+      console.error('API routes DELETE error:', error);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Güzergah silinemedi' }));
     }
     
     return;
