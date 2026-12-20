@@ -58,7 +58,10 @@ export async function progress(sheets, spreadsheetId, key, resume) {
   }
   const clear = () => api.values.clear({ spreadsheetId, range: title + "!A2:D" });
   const now = Date.now();
-  if (rows[1]?.[2] > now) throw new Error("Obilet bekleme süresi devam ediyor. " + new Date(rows[1][2]).toISOString());
+  
+  // BEKLEME KONTROLU KALDIRILDI - Her zaman devam et
+  // if (rows[1]?.[2] > now) throw new Error("Obilet bekleme süresi devam ediyor. " + new Date(rows[1][2]).toISOString());
+  
   if (!resume || rows[1]?.[0] !== key || !(now - rows[1]?.[1] < 3600000)) {
     await clear();
     await update("A2:B2", [[key, now]]);
