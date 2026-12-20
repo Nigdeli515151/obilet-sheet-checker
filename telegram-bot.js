@@ -229,6 +229,90 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Demo mode (Telegram olmadan test için)
+  if (req.method === 'GET' && req.url === '/demo') {
+    const demoHtml = await fs.readFile(path.join(__dirname, 'public', 'index.html'), 'utf-8');
+    
+    // Telegram WebApp script'ini mock'la
+    const demoScript = `
+      <script>
+        // Mock Telegram WebApp for demo
+        window.Telegram = {
+          WebApp: {
+            initData: 'query_id=demo&user=%7B%22id%22%3A123456789%2C%22first_name%22%3A%22Demo%22%2C%22last_name%22%3A%22User%22%2C%22username%22%3A%22demo_user%22%7D&auth_date=1234567890&hash=demo_hash',
+            initDataUnsafe: {
+              query_id: 'demo',
+              user: {
+                id: 123456789,
+                first_name: 'Demo',
+                last_name: 'User',
+                username: 'demo_user'
+              },
+              auth_date: 1234567890
+            },
+            version: '6.0',
+            platform: 'web',
+            colorScheme: 'light',
+            themeParams: {},
+            isExpanded: true,
+            viewportHeight: 600,
+            viewportStableHeight: 600,
+            headerColor: '#ffffff',
+            backgroundColor: '#ffffff',
+            expand: function() { console.log('WebApp.expand()'); },
+            close: function() { console.log('WebApp.close()'); },
+            enableClosingConfirmation: function() { console.log('WebApp.enableClosingConfirmation()'); },
+            disableClosingConfirmation: function() { console.log('WebApp.disableClosingConfirmation()'); },
+            onEvent: function(eventType, callback) { console.log('WebApp.onEvent:', eventType); },
+            offEvent: function(eventType, callback) { console.log('WebApp.offEvent:', eventType); },
+            sendData: function(data) { console.log('WebApp.sendData:', data); },
+            ready: function() { console.log('WebApp.ready()'); },
+            MainButton: {
+              text: 'CONTINUE',
+              color: '#3390ec',
+              textColor: '#ffffff',
+              isVisible: false,
+              isActive: true,
+              isProgressVisible: false,
+              setText: function(text) { this.text = text; console.log('MainButton.setText:', text); },
+              onClick: function(callback) { 
+                this._callback = callback;
+                console.log('MainButton.onClick registered'); 
+              },
+              show: function() { this.isVisible = true; console.log('MainButton.show()'); },
+              hide: function() { this.isVisible = false; console.log('MainButton.hide()'); },
+              enable: function() { this.isActive = true; console.log('MainButton.enable()'); },
+              disable: function() { this.isActive = false; console.log('MainButton.disable()'); },
+              showProgress: function() { this.isProgressVisible = true; console.log('MainButton.showProgress()'); },
+              hideProgress: function() { this.isProgressVisible = false; console.log('MainButton.hideProgress()'); }
+            },
+            HapticFeedback: {
+              impactOccurred: function(style) { console.log('HapticFeedback.impactOccurred:', style); },
+              notificationOccurred: function(type) { console.log('HapticFeedback.notificationOccurred:', type); },
+              selectionChanged: function() { console.log('HapticFeedback.selectionChanged'); }
+            },
+            showAlert: function(message, callback) {
+              alert(message);
+              if (callback) callback();
+            },
+            showConfirm: function(message, callback) {
+              const result = confirm(message);
+              if (callback) callback(result);
+            }
+          }
+        };
+        console.log('%c🎭 DEMO MODE ACTIVE', 'color: #ff6600; font-size: 20px; font-weight: bold;');
+        console.log('Telegram WebApp API mocked for local testing');
+      </script>
+    `;
+    
+    const modifiedHtml = demoHtml.replace('</head>', demoScript + '</head>');
+    
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(modifiedHtml);
+    return;
+  }
+
   // API: Tarama başlat (Web App'den)
   if (req.method === 'POST' && req.url === '/api/scan') {
     let body = '';
@@ -288,12 +372,16 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/api/routes') {
     try {
       const initData = req.headers['x-telegram-init-data'];
-      const user = validateTelegramWebAppData(initData);
       
-      if (!user) {
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Unauthorized' }));
-        return;
+      // Demo mode: initData 'demo' ise bypass et
+      if (initData !== 'demo') {
+        const user = validateTelegramWebAppData(initData);
+        
+        if (!user) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Unauthorized' }));
+          return;
+        }
       }
 
       const routes = await readRoutesFromSheets();
@@ -321,12 +409,16 @@ const server = http.createServer(async (req, res) => {
     try {
       const data = JSON.parse(body);
       const initData = req.headers['x-telegram-init-data'];
-      const user = validateTelegramWebAppData(initData);
       
-      if (!user) {
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Unauthorized' }));
-        return;
+      // Demo mode: initData 'demo' ise bypass et
+      if (initData !== 'demo') {
+        const user = validateTelegramWebAppData(initData);
+        
+        if (!user) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Unauthorized' }));
+          return;
+        }
       }
 
       const routes = await readRoutesFromSheets();
@@ -364,12 +456,16 @@ const server = http.createServer(async (req, res) => {
     try {
       const data = JSON.parse(body);
       const initData = req.headers['x-telegram-init-data'];
-      const user = validateTelegramWebAppData(initData);
       
-      if (!user) {
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Unauthorized' }));
-        return;
+      // Demo mode: initData 'demo' ise bypass et
+      if (initData !== 'demo') {
+        const user = validateTelegramWebAppData(initData);
+        
+        if (!user) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Unauthorized' }));
+          return;
+        }
       }
 
       const routes = await readRoutesFromSheets();
@@ -411,12 +507,16 @@ const server = http.createServer(async (req, res) => {
     try {
       const data = JSON.parse(body);
       const initData = req.headers['x-telegram-init-data'];
-      const user = validateTelegramWebAppData(initData);
       
-      if (!user) {
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Unauthorized' }));
-        return;
+      // Demo mode: initData 'demo' ise bypass et
+      if (initData !== 'demo') {
+        const user = validateTelegramWebAppData(initData);
+        
+        if (!user) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Unauthorized' }));
+          return;
+        }
       }
 
       const routes = await readRoutesFromSheets();

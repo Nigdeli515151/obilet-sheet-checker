@@ -672,7 +672,7 @@
 
             try {
                 const response = await fetch('/api/routes', {
-                    headers: { 'X-Telegram-Init-Data': tg.initData }
+                    headers: { 'X-Telegram-Init-Data': tg.initData || 'demo' }
                 });
 
                 if (!response.ok) throw new Error('Güzergahlar yüklenemedi');
@@ -765,7 +765,7 @@
                     method: editingRouteIndex !== null ? 'PUT' : 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'X-Telegram-Init-Data': tg.initData
+                        'X-Telegram-Init-Data': tg.initData || 'demo'
                     },
                     body: JSON.stringify({
                         ...route,
@@ -806,7 +806,7 @@
                     method: 'PUT',
                     headers: {
                         'Content-Type': 'application/json',
-                        'X-Telegram-Init-Data': tg.initData
+                        'X-Telegram-Init-Data': tg.initData || 'demo'
                     },
                     body: JSON.stringify({ ...route, index })
                 });
@@ -833,7 +833,7 @@
                         method: 'DELETE',
                         headers: {
                             'Content-Type': 'application/json',
-                            'X-Telegram-Init-Data': tg.initData
+                            'X-Telegram-Init-Data': tg.initData || 'demo'
                         },
                         body: JSON.stringify({ index })
                     });
