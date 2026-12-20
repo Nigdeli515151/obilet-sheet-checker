@@ -45,6 +45,83 @@ export function createScanner(auth=authenticate, session=null, read=null, option
       res.writeHead(code,headers); res.end(JSON.stringify(data));
     };
     if(req.method==="GET" && req.url==="/health") return send(200,{ok:true,mode:"oidc"});
+    
+    // Telegram trigger endpoint (GitHub Actions bypass)
+    if(req.method==="POST" && req.url==="/trigger") {
+      const authHeader = req.headers.authorization;
+      const expectedToken = process.env.TRIGGER_SECRET || "change-me";
+      
+      if(authHeader !== `Bearer ${expectedToken}`) {
+        return send(401, {error: "Unauthorized"});
+      }
+      
+      // Telegram'dan gelen parametreleri al
+      let triggerData;
+      try {
+        let input = "";
+        for await(const chunk of req) {
+          input += chunk;
+        }
+        triggerData = JSON.parse(input);
+      } catch {
+        return send(400, {error: "Invalid JSON"});
+      }
+      
+      const targetDate = triggerData.targetDate || process.env.TARGET_DATE || "";
+      const targetCity = triggerData.targetCity || process.env.TARGET_CITY || "";
+      
+      console.log(JSON.stringify({
+        event: "telegram_trigger",
+        runId,
+        targetDate,
+        targetCity,
+        timestamp: new Date().toISOString()
+      }));
+      
+      // index.js'i çalıştır (async olarak, arka planda)
+      setImmediate(async () => {
+        try {
+          // Environment değişkenlerini geçici olarak set et
+          const originalDate = process.env.TARGET_DATE;
+          const originalCity = process.env.TARGET_CITY;
+          
+          if (targetDate) process.env.TARGET_DATE = targetDate;
+          if (targetCity) process.env.TARGET_CITY = targetCity;
+          
+          const { main } = await import(`./index.js?t=${Date.now()}`);
+          if (typeof main === "function") {
+            await main();
+          }
+          
+          // Geri yükle
+          if (originalDate !== undefined) process.env.TARGET_DATE = originalDate;
+          else delete process.env.TARGET_DATE;
+          if (originalCity !== undefined) process.env.TARGET_CITY = originalCity;
+          else delete process.env.TARGET_CITY;
+          
+          console.log(JSON.stringify({
+            event: "telegram_trigger_complete",
+            runId,
+            timestamp: new Date().toISOString()
+          }));
+        } catch (error) {
+          console.error(JSON.stringify({
+            event: "telegram_trigger_error",
+            runId,
+            error: error.message,
+            stack: error.stack
+          }));
+        }
+      });
+      
+      return send(202, {
+        ok: true,
+        message: "Tarama başlatıldı",
+        targetDate: targetDate || "yarın",
+        targetCity: targetCity || "tüm aktifler"
+      });
+    }
+    
     if(req.method!=="POST" || req.url!=="/scan") return send(404,{});
     let identity;
     try {
