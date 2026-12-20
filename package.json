@@ -1,25 +1,22 @@
 {
   "name": "obilet-sheet-checker",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
+  "description": "Obilet bus journey scraper with Telegram bot for VDS deployment",
   "scripts": {
     "start": "node index.js",
+    "bot": "node telegram-bot.js",
     "test": "node --test check.test.js provider.test.js",
-    "probe": "node probe.js",
-    "server": "node server.js"
+    "probe": "node probe.js"
   },
   "dependencies": {
-    "cheerio": "^1.2.0",
     "googleapis": "^140.0.0",
-    "jose": "^6.3.1",
-    "patchright": "^1.66.1",
-    "playwright-extra": "^4.3.6",
-    "puppeteer-extra-plugin-stealth": "^2.11.2"
+    "patchright": "^1.66.1"
   },
   "devDependencies": {
     "undici": "^8.14.1"
   },
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=20.0.0"
   }
 }

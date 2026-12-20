@@ -1,7 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { progress, scanKey } from "./runtime.js";
 import { isValidDateString } from "./journeys.js";
-import { remoteJourneys } from "./client.js";
 import { google } from "googleapis";
 const SHEET_ID = process.env.SHEET_ID;
 const SHEET_INPUT_NAME = "Guzergahlar";
@@ -391,19 +390,15 @@ async function main() {
       if (record) {
         reused++;
       } else {
-        // GitHub Actions: Lokal provider kullan, Render'a gitme
-        let raw;
-        if (process.env.GITHUB_ACTIONS === "true") {
-          const { createProvider } = await import("./obilet.js");
-          // Browser provider ile Cloudflare bypass
-          const provider = createProvider({
-            mode: 'browser',
-            webAccess: true
-          });
-          raw = await provider.read(originId, destinationId, tarih);
-        } else {
-          raw = await remoteJourneys(originId, destinationId, tarih);
-        }
+        // VDS: Sadece lokal browser provider kullan
+        const { createProvider } = await import("./obilet.js");
+        const provider = createProvider({
+          mode: 'browser',
+          webAccess: true
+        });
+        const raw = await provider.read(originId, destinationId, tarih);
+        await provider.close();
+        
         const normalized = normalizeJourneys(raw);
         record = {
           time: getNowTR(), count: normalized.length,
@@ -464,6 +459,7 @@ async function main() {
   await sendTelegramMessages(messages);
   console.log("Tamamlandi.");
 }
+export { main };
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((err) => {
   const status = err?.response?.status;
   console.error(`Kontrol basarisiz: ${status ? `HTTP ${status}` : (err?.message || "Bilinmeyen hata")}`);
