@@ -205,6 +205,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Logo
+  if (req.method === 'GET' && req.url === '/obilet-logo-beyaz-zemin.webp') {
+    await serveStaticFile(res, path.join(__dirname, 'public', 'obilet-logo-beyaz-zemin.webp'), 'image/webp');
+    return;
+  }
+
   // API: Şehir listesi (güzergahlardan)
   if (req.method === 'GET' && req.url === '/api/cities') {
     try {
