@@ -1,10 +1,12 @@
 /**
- * Telegram Bot - VDS için webhook sunucusu + Web App
+ * Obilet Control Panel - Web Server
  * 
- * Bu dosya VDS'de çalışır ve:
- * 1. Telegram webhook'larını alır
- * 2. Web App arayüzünü serve eder
- * 3. index.js'teki main() fonksiyonunu çalıştırır
+ * Bu dosya:
+ * 1. Modern web arayüzünü serve eder
+ * 2. API endpoint'leri sağlar
+ * 3. Tarama işlemini tetikler
+ * 4. Sonuçları Telegram'a bildirir
+ * 5. Başlatıldığında otomatik tarayıcı açar
  */
 
 import 'dotenv/config';
@@ -12,86 +14,56 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import crypto from 'node:crypto';
+import { exec } from 'node:child_process';
 import { getSheetsClient } from './index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
 const SHEET_ID = process.env.SHEET_ID;
-const SHEET_INPUT_NAME = 'Guzergahlar';
+const SHEET_INPUT_NAME = 'Kontrol Verisi';
 const PORT = Number(process.env.BOT_PORT || 3000);
 
 if (!TELEGRAM_BOT_TOKEN) {
-  console.error('HATA: TELEGRAM_BOT_TOKEN environment variable tanımlı değil!');
-  process.exit(1);
+  console.log('⚠️  TELEGRAM_BOT_TOKEN tanımlı değil - Bildirimler gönderilemeyecek');
+}
+
+if (!TELEGRAM_CHAT_ID) {
+  console.log('⚠️  TELEGRAM_CHAT_ID tanımlı değil - Bildirimler gönderilemeyecek');
 }
 
 /**
  * Telegram mesajı gönder
  */
-async function sendTelegramMessage(chatId, text, options = {}) {
-  const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
-  
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text: text,
-      link_preview_options: { is_disabled: true },
-      ...options
-    })
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error('Telegram mesaj gönderme hatası:', errorText);
+async function sendTelegramMessage(text) {
+  if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) {
+    console.log('📱 [TELEGRAM DEVRE DIŞI]:', text);
+    return;
   }
 
-  return response.json();
-}
-
-/**
- * Telegram initData doğrula
- */
-function validateTelegramWebAppData(initData) {
-  if (!initData) return null;
-
+  const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
+  
   try {
-    const urlParams = new URLSearchParams(initData);
-    const hash = urlParams.get('hash');
-    urlParams.delete('hash');
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: TELEGRAM_CHAT_ID,
+        text: text,
+        link_preview_options: { is_disabled: true },
+        parse_mode: 'HTML'
+      })
+    });
 
-    const dataCheckString = Array.from(urlParams.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, value]) => `${key}=${value}`)
-      .join('\n');
-
-    const secretKey = crypto
-      .createHmac('sha256', 'WebAppData')
-      .update(TELEGRAM_BOT_TOKEN)
-      .digest();
-
-    const calculatedHash = crypto
-      .createHmac('sha256', secretKey)
-      .update(dataCheckString)
-      .digest('hex');
-
-    if (calculatedHash !== hash) {
-      console.warn('Invalid Telegram WebApp hash');
-      return null;
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('❌ Telegram mesaj gönderme hatası:', errorText);
+    } else {
+      console.log('✅ Telegram bildirimi gönderildi');
     }
-
-    const userParam = urlParams.get('user');
-    if (userParam) {
-      return JSON.parse(userParam);
-    }
-
-    return null;
   } catch (error) {
-    console.error('Telegram WebApp data validation error:', error);
-    return null;
+    console.error('❌ Telegram bağlantı hatası:', error.message);
   }
 }
 
@@ -99,30 +71,24 @@ function validateTelegramWebAppData(initData) {
  * Google Sheets'ten güzergahları oku
  */
 async function readRoutesFromSheets() {
-  const sheets = await getSheetsClient();
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId: SHEET_ID,
-    range: `${SHEET_INPUT_NAME}!A:D`
-  });
-  
-  const rows = res.data.values || [];
-  if (rows.length <= 1) return [];
-  
-  return rows.slice(1).map((row, index) => {
-    const aktifRaw = String(row[3] || '').trim().toLowerCase();
-    return {
-      index,
-      varis: String(row[0] || '').trim(),
-      varisId: String(row[1] || '').trim(),
-      referansFiyat: Number(row[2] || 0),
-      aktif:
-        aktifRaw === 'true' ||
-        aktifRaw === 'evet' ||
-        aktifRaw === '1' ||
-        aktifRaw === 'x' ||
-        aktifRaw === 'aktif'
-    };
-  });
+  try {
+    const sheets = await getSheetsClient();
+    const response = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: `${SHEET_INPUT_NAME}!A2:D`
+    });
+
+    const rows = response.data.values || [];
+    return rows.map(row => ({
+      varis: row[0] || '',
+      varisId: row[1] || '',
+      referansFiyat: Number(row[2]) || 0,
+      aktif: (row[3] || '').toLowerCase() === 'true'
+    }));
+  } catch (error) {
+    console.error('Sheets okuma hatası:', error);
+    return [];
+  }
 }
 
 /**
@@ -132,12 +98,12 @@ async function writeRoutesToSheets(routes) {
   const sheets = await getSheetsClient();
   
   const rows = [
-    ['Varis', 'VarisID', 'ReferansFiyat', 'Aktif'],
+    ['varis', 'varisId', 'referansFiyat', 'aktif'],
     ...routes.map(r => [
       r.varis,
       r.varisId,
       r.referansFiyat,
-      r.aktif ? 'true' : 'false'
+      r.aktif ? 'TRUE' : 'FALSE'
     ])
   ];
   
@@ -169,19 +135,23 @@ async function serveStaticFile(res, filePath, contentType) {
 }
 
 /**
- * Tarama başlat
+ * Tarama başlat (arka planda)
  */
-async function startScan(targetDate, targetCity, chatId, userName) {
+async function startScan(targetDate, targetCity) {
   // Environment değişkenlerini set et
   if (targetDate) process.env.TARGET_DATE = targetDate;
   if (targetCity) process.env.TARGET_CITY = targetCity;
-  process.env.TRIGGER_CHAT_ID = String(chatId);
-  process.env.TRIGGER_USER_LABEL = `${userName} | ${chatId}`;
 
-  console.log(`\n[${new Date().toISOString()}] Tarama başlatılıyor`);
-  console.log(`Kullanıcı: ${userName} (${chatId})`);
-  console.log(`Tarih: ${targetDate || 'yarın'}`);
-  console.log(`Şehir: ${targetCity || 'tüm aktifler'}`);
+  console.log(`\n🔍 Tarama başlatılıyor...`);
+  console.log(`📅 Tarih: ${targetDate || 'yarın'}`);
+  console.log(`📍 Şehir: ${targetCity || 'tüm aktifler'}`);
+
+  // Telegram bildirim gönder
+  await sendTelegramMessage(
+    `🚀 <b>Tarama Başlatıldı</b>\n\n` +
+    `📅 Tarih: ${targetDate || 'yarın'}\n` +
+    `📍 Şehir: ${targetCity || 'tüm aktifler'}`
+  );
 
   // index.js'i arka planda çalıştır
   setImmediate(async () => {
@@ -190,20 +160,15 @@ async function startScan(targetDate, targetCity, chatId, userName) {
       
       if (typeof main === 'function') {
         await main();
-        console.log('Tarama tamamlandı!');
+        console.log('✅ Tarama tamamlandı!');
+        await sendTelegramMessage('✅ <b>Tarama Tamamlandı</b>');
       } else {
-        console.error('index.js main() fonksiyonu bulunamadı!');
-        await sendTelegramMessage(
-          chatId,
-          '❌ Hata: Tarama fonksiyonu bulunamadı.'
-        );
+        console.error('❌ index.js main() fonksiyonu bulunamadı!');
+        await sendTelegramMessage('❌ <b>Hata:</b> Tarama fonksiyonu bulunamadı');
       }
     } catch (error) {
-      console.error('Tarama hatası:', error);
-      await sendTelegramMessage(
-        chatId,
-        `❌ Tarama hatası: ${error.message}`
-      );
+      console.error('❌ Tarama hatası:', error);
+      await sendTelegramMessage(`❌ <b>Tarama Hatası:</b> ${error.message}`);
     } finally {
       // Environment temizle
       delete process.env.TARGET_DATE;
@@ -216,10 +181,21 @@ async function startScan(targetDate, targetCity, chatId, userName) {
  * HTTP Sunucu
  */
 const server = http.createServer(async (req, res) => {
+  // CORS headers
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(200);
+    res.end();
+    return;
+  }
+
   // Health check
   if (req.method === 'GET' && req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, status: 'running' }));
+    res.end(JSON.stringify({ ok: true, status: 'running', port: PORT }));
     return;
   }
 
@@ -229,682 +205,129 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Demo mode (Telegram olmadan test için)
-  if (req.method === 'GET' && req.url === '/demo') {
-    const demoHtml = await fs.readFile(path.join(__dirname, 'public', 'index.html'), 'utf-8');
-    
-    // Telegram WebApp script'ini mock'la
-    const demoScript = `
-      <script>
-        // Mock Telegram WebApp for demo
-        window.Telegram = {
-          WebApp: {
-            initData: 'query_id=demo&user=%7B%22id%22%3A123456789%2C%22first_name%22%3A%22Demo%22%2C%22last_name%22%3A%22User%22%2C%22username%22%3A%22demo_user%22%7D&auth_date=1234567890&hash=demo_hash',
-            initDataUnsafe: {
-              query_id: 'demo',
-              user: {
-                id: 123456789,
-                first_name: 'Demo',
-                last_name: 'User',
-                username: 'demo_user'
-              },
-              auth_date: 1234567890
-            },
-            version: '6.0',
-            platform: 'web',
-            colorScheme: 'light',
-            themeParams: {},
-            isExpanded: true,
-            viewportHeight: 600,
-            viewportStableHeight: 600,
-            headerColor: '#ffffff',
-            backgroundColor: '#ffffff',
-            expand: function() { console.log('WebApp.expand()'); },
-            close: function() { console.log('WebApp.close()'); },
-            enableClosingConfirmation: function() { console.log('WebApp.enableClosingConfirmation()'); },
-            disableClosingConfirmation: function() { console.log('WebApp.disableClosingConfirmation()'); },
-            onEvent: function(eventType, callback) { console.log('WebApp.onEvent:', eventType); },
-            offEvent: function(eventType, callback) { console.log('WebApp.offEvent:', eventType); },
-            sendData: function(data) { console.log('WebApp.sendData:', data); },
-            ready: function() { console.log('WebApp.ready()'); },
-            MainButton: {
-              text: 'CONTINUE',
-              color: '#3390ec',
-              textColor: '#ffffff',
-              isVisible: false,
-              isActive: true,
-              isProgressVisible: false,
-              setText: function(text) { this.text = text; console.log('MainButton.setText:', text); },
-              onClick: function(callback) { 
-                this._callback = callback;
-                console.log('MainButton.onClick registered'); 
-              },
-              show: function() { this.isVisible = true; console.log('MainButton.show()'); },
-              hide: function() { this.isVisible = false; console.log('MainButton.hide()'); },
-              enable: function() { this.isActive = true; console.log('MainButton.enable()'); },
-              disable: function() { this.isActive = false; console.log('MainButton.disable()'); },
-              showProgress: function() { this.isProgressVisible = true; console.log('MainButton.showProgress()'); },
-              hideProgress: function() { this.isProgressVisible = false; console.log('MainButton.hideProgress()'); }
-            },
-            HapticFeedback: {
-              impactOccurred: function(style) { console.log('HapticFeedback.impactOccurred:', style); },
-              notificationOccurred: function(type) { console.log('HapticFeedback.notificationOccurred:', type); },
-              selectionChanged: function() { console.log('HapticFeedback.selectionChanged'); }
-            },
-            showAlert: function(message, callback) {
-              alert(message);
-              if (callback) callback();
-            },
-            showConfirm: function(message, callback) {
-              const result = confirm(message);
-              if (callback) callback(result);
-            }
-          }
-        };
-        console.log('%c🎭 DEMO MODE ACTIVE', 'color: #ff6600; font-size: 20px; font-weight: bold;');
-        console.log('Telegram WebApp API mocked for local testing');
-      </script>
-    `;
-    
-    const modifiedHtml = demoHtml.replace('</head>', demoScript + '</head>');
-    
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(modifiedHtml);
-    return;
-  }
-
-  // API: Tarama başlat (Web App'den)
-  if (req.method === 'POST' && req.url === '/api/scan') {
-    let body = '';
-    
-    for await (const chunk of req) {
-      body += chunk.toString();
-    }
-
-    try {
-      const data = JSON.parse(body);
-      const initData = req.headers['x-telegram-init-data'];
-
-      // Telegram WebApp verilerini doğrula
-      const user = validateTelegramWebAppData(initData);
-      
-      if (!user) {
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Unauthorized' }));
-        return;
-      }
-
-      const chatId = user.id;
-      const userName = user.first_name || 'User';
-      const targetDate = data.targetDate || '';
-      const targetCity = data.targetCity || '';
-
-      // Başlatılıyor mesajı
-      await sendTelegramMessage(
-        chatId,
-        `🚀 Başlatan: ${userName} | ${chatId}\n\n` +
-        `📅 Tarih: ${targetDate || 'yarın'}\n` +
-        `📍 Şehir: ${targetCity || 'tüm aktifler'}\n\n` +
-        `Tarama başlatılıyor...`
-      );
-
-      // Taramayı başlat
-      await startScan(targetDate, targetCity, chatId, userName);
-
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        ok: true,
-        message: 'Tarama başlatıldı',
-        targetDate: targetDate || 'yarın',
-        targetCity: targetCity || 'tüm aktifler'
-      }));
-
-    } catch (error) {
-      console.error('API scan error:', error);
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Internal server error' }));
-    }
-    
-    return;
-  }
-
-  // API: Şehir listesi (GET) - Güzergahlardan benzersiz şehirleri al
+  // API: Şehir listesi (güzergahlardan)
   if (req.method === 'GET' && req.url === '/api/cities') {
     try {
-      const initData = req.headers['x-telegram-init-data'];
-      
-      // Demo mode: initData 'demo' ise bypass et
-      if (initData !== 'demo') {
-        const user = validateTelegramWebAppData(initData);
-        
-        if (!user) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
-          return;
-        }
-      }
-
       const routes = await readRoutesFromSheets();
-      
-      // Benzersiz şehir listesi
-      const cities = [...new Set(routes.map(r => r.varis))].sort((a, b) => 
-        a.toLocaleLowerCase('tr-TR').localeCompare(b.toLocaleLowerCase('tr-TR'), 'tr-TR')
-      );
-
+      const cities = [...new Set(routes.map(r => r.varis))];
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, cities }));
-
+      res.end(JSON.stringify({ cities }));
     } catch (error) {
-      console.error('API cities GET error:', error);
       res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Şehirler yüklenemedi' }));
+      res.end(JSON.stringify({ error: error.message }));
     }
-    
     return;
   }
 
-  // API: Güzergahları oku (GET)
+  // API: Güzergahları getir
   if (req.method === 'GET' && req.url === '/api/routes') {
     try {
-      const initData = req.headers['x-telegram-init-data'];
-      
-      // Demo mode: initData 'demo' ise bypass et
-      if (initData !== 'demo') {
-        const user = validateTelegramWebAppData(initData);
-        
-        if (!user) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
-          return;
-        }
-      }
-
       const routes = await readRoutesFromSheets();
-
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, routes }));
-
+      res.end(JSON.stringify({ routes }));
     } catch (error) {
-      console.error('API routes GET error:', error);
       res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Güzergahlar okunamadı' }));
+      res.end(JSON.stringify({ error: error.message }));
     }
-    
     return;
   }
 
-  // API: Güzergah ekle (POST)
+  // API: Yeni güzergah ekle
   if (req.method === 'POST' && req.url === '/api/routes') {
     let body = '';
-    
-    for await (const chunk of req) {
-      body += chunk.toString();
-    }
-
-    try {
-      const data = JSON.parse(body);
-      const initData = req.headers['x-telegram-init-data'];
-      
-      // Demo mode: initData 'demo' ise bypass et
-      if (initData !== 'demo') {
-        const user = validateTelegramWebAppData(initData);
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const newRoute = JSON.parse(body);
+        const routes = await readRoutesFromSheets();
+        routes.push(newRoute);
+        await writeRoutesToSheets(routes);
         
-        if (!user) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
-          return;
-        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true }));
+      } catch (error) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: error.message }));
       }
-
-      const routes = await readRoutesFromSheets();
-      
-      // Yeni güzergah ekle
-      routes.push({
-        varis: data.varis,
-        varisId: data.varisId,
-        referansFiyat: data.referansFiyat,
-        aktif: data.aktif
-      });
-
-      await writeRoutesToSheets(routes);
-
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, message: 'Güzergah eklendi' }));
-
-    } catch (error) {
-      console.error('API routes POST error:', error);
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Güzergah eklenemedi' }));
-    }
-    
+    });
     return;
   }
 
-  // API: Güzergah güncelle (PUT)
+  // API: Güzergah güncelle
   if (req.method === 'PUT' && req.url === '/api/routes') {
     let body = '';
-    
-    for await (const chunk of req) {
-      body += chunk.toString();
-    }
-
-    try {
-      const data = JSON.parse(body);
-      const initData = req.headers['x-telegram-init-data'];
-      
-      // Demo mode: initData 'demo' ise bypass et
-      if (initData !== 'demo') {
-        const user = validateTelegramWebAppData(initData);
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const { index, ...updatedRoute } = JSON.parse(body);
+        const routes = await readRoutesFromSheets();
         
-        if (!user) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
-          return;
+        if (index >= 0 && index < routes.length) {
+          routes[index] = updatedRoute;
+          await writeRoutesToSheets(routes);
+          
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true }));
+        } else {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Güzergah bulunamadı' }));
         }
+      } catch (error) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: error.message }));
       }
-
-      const routes = await readRoutesFromSheets();
-      
-      if (data.index >= 0 && data.index < routes.length) {
-        routes[data.index] = {
-          varis: data.varis,
-          varisId: data.varisId,
-          referansFiyat: data.referansFiyat,
-          aktif: data.aktif
-        };
-
-        await writeRoutesToSheets(routes);
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, message: 'Güzergah güncellendi' }));
-      } else {
-        res.writeHead(404, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Güzergah bulunamadı' }));
-      }
-
-    } catch (error) {
-      console.error('API routes PUT error:', error);
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Güzergah güncellenemedi' }));
-    }
-    
+    });
     return;
   }
 
-  // API: Güzergah sil (DELETE)
+  // API: Güzergah sil
   if (req.method === 'DELETE' && req.url === '/api/routes') {
     let body = '';
-    
-    for await (const chunk of req) {
-      body += chunk.toString();
-    }
-
-    try {
-      const data = JSON.parse(body);
-      const initData = req.headers['x-telegram-init-data'];
-      
-      // Demo mode: initData 'demo' ise bypass et
-      if (initData !== 'demo') {
-        const user = validateTelegramWebAppData(initData);
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const { index } = JSON.parse(body);
+        const routes = await readRoutesFromSheets();
         
-        if (!user) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
-          return;
+        if (index >= 0 && index < routes.length) {
+          routes.splice(index, 1);
+          await writeRoutesToSheets(routes);
+          
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true }));
+        } else {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Güzergah bulunamadı' }));
         }
+      } catch (error) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: error.message }));
       }
-
-      const routes = await readRoutesFromSheets();
-      
-      if (data.index >= 0 && data.index < routes.length) {
-        routes.splice(data.index, 1);
-        await writeRoutesToSheets(routes);
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, message: 'Güzergah silindi' }));
-      } else {
-        res.writeHead(404, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Güzergah bulunamadı' }));
-      }
-
-    } catch (error) {
-      console.error('API routes DELETE error:', error);
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Güzergah silinemedi' }));
-    }
-    
+    });
     return;
   }
 
-  // Telegram webhook
-  if (req.method === 'POST' && req.url === '/webhook') {
+  // API: Tarama başlat
+  if (req.method === 'POST' && req.url === '/api/scan') {
     let body = '';
-    
-    for await (const chunk of req) {
-      body += chunk.toString();
-    }
-
-    try {
-      const update = JSON.parse(body);
-      
-      // Callback query (inline button tıklamaları)
-      if (update.callback_query) {
-        const callbackQuery = update.callback_query;
-        const chatId = callbackQuery.message.chat.id;
-        const data = callbackQuery.data;
-        const userName = callbackQuery.from.first_name || 'User';
-
-        // Callback'i acknowledge et
-        await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ callback_query_id: callbackQuery.id })
-        });
-
-        // "help" butonu
-        if (data === 'help') {
-          const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
-          
-          await sendTelegramMessage(
-            chatId,
-            `❓ <b>Yardım Menüsü</b>\n\n` +
-            `<b>📱 Komutlar:</b>\n` +
-            `/start - Ana menü\n` +
-            `/tarama - Hızlı tarama başlat\n` +
-            `/guzergahlar - Güzergah listesi\n` +
-            `/durum - Bot durumu\n` +
-            `/yardim - Bu menü\n\n` +
-            `<b>🎨 Web Arayüzü:</b>\n` +
-            `• <b>Tarama Tab:</b> Tarih ve şehir seçerek tarama\n` +
-            `• <b>Güzergahlar Tab:</b> Ekle/düzenle/sil\n\n` +
-            `<b>📊 Google Sheets:</b>\n` +
-            `• <b>Guzergahlar:</b> Taranacak rotalar\n` +
-            `• <b>Farkli_Fiyatlar:</b> Bulunan ucuz seferler\n` +
-            `• <b>Debug:</b> Tarama detayları\n\n` +
-            `<b>💡 İpucu:</b>\n` +
-            `Herhangi bir mesaj yazarak hızlı tarama başlatabilirsiniz!`,
-            {
-              parse_mode: 'HTML',
-              reply_markup: {
-                inline_keyboard: [
-                  [{ text: '🚀 Tarama Başlat', web_app: { url: webAppUrl } }],
-                  [{ text: '📍 Güzergahlar', web_app: { url: webAppUrl } }]
-                ]
-              }
-            }
-          );
-        }
-
-        // "start" butonu
-        if (data === 'start') {
-          const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
-          
-          await sendTelegramMessage(
-            chatId,
-            `🚌 <b>Obilet Fiyat Takip Botu</b>\n\n` +
-            `Merhaba ${userName}! 👋\n\n` +
-            `Bu bot Niğde çıkış/dönüş otobüs seferlerini tarar ve referans fiyatın altındaki seferleri bildirir.\n\n` +
-            `<b>📱 Kullanım Yöntemleri:</b>\n\n` +
-            `<b>1️⃣ Web Arayüzü (Önerilen)</b>\n` +
-            `Aşağıdaki butona tıklayarak modern web arayüzünü açın:\n` +
-            `• Tarih seçin\n` +
-            `• Şehir filtreleyin\n` +
-            `• Güzergahları yönetin\n\n` +
-            `<b>2️⃣ Hızlı Tarama</b>\n` +
-            `Herhangi bir mesaj yazın → Yarın için tüm rotalar taranır\n\n` +
-            `<b>3️⃣ Komutlar</b>\n` +
-            `/tarama - Tarama başlat\n` +
-            `/guzergahlar - Güzergah listesi\n` +
-            `/durum - Bot durumu\n` +
-            `/yardim - Yardım menüsü\n\n` +
-            `<b>📊 Google Sheets</b>\n` +
-            `Sonuçlar otomatik olarak Google Sheets'e kaydedilir.\n\n` +
-            `<i>Telegram arayüzünü kullanmak için butona tıklayın:</i>`,
-            {
-              parse_mode: 'HTML',
-              reply_markup: {
-                inline_keyboard: [
-                  [{ text: '🚀 Tarama Başlat', web_app: { url: webAppUrl } }],
-                  [{ text: '📍 Güzergahları Yönet', web_app: { url: webAppUrl } }],
-                  [
-                    { text: '📊 Google Sheets', url: `https://docs.google.com/spreadsheets/d/${process.env.SHEET_ID || 'your-sheet-id'}` },
-                    { text: '❓ Yardım', callback_data: 'help' }
-                  ]
-                ]
-              }
-            }
-          );
-        }
-
-        res.writeHead(200);
-        res.end('OK');
-        return;
-      }
-      
-      // Mesaj kontrolü
-      if (!update.message || !update.message.text) {
-        res.writeHead(200);
-        res.end('OK');
-        return;
-      }
-
-      const chatId = update.message.chat.id;
-      const messageText = update.message.text.trim();
-      const userName = update.message.from.first_name || 'User';
-
-      console.log(`\n[${new Date().toISOString()}] Telegram mesajı alındı`);
-      console.log(`Kullanıcı: ${userName} (${chatId})`);
-      console.log(`Mesaj: ${messageText}`);
-
-      // /start komutu
-      if (messageText === '/start') {
-        const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const { targetDate, targetCity } = JSON.parse(body);
         
-        await sendTelegramMessage(
-          chatId,
-          `🚌 <b>Obilet Fiyat Takip Botu</b>\n\n` +
-          `Merhaba ${userName}! 👋\n\n` +
-          `Bu bot Niğde çıkış/dönüş otobüs seferlerini tarar ve referans fiyatın altındaki seferleri bildirir.\n\n` +
-          `<b>📱 Kullanım Yöntemleri:</b>\n\n` +
-          `<b>1️⃣ Web Arayüzü (Önerilen)</b>\n` +
-          `Aşağıdaki butona tıklayarak modern web arayüzünü açın:\n` +
-          `• Tarih seçin\n` +
-          `• Şehir filtreleyin\n` +
-          `• Güzergahları yönetin\n\n` +
-          `<b>2️⃣ Hızlı Tarama</b>\n` +
-          `Herhangi bir mesaj yazın → Yarın için tüm rotalar taranır\n\n` +
-          `<b>3️⃣ Komutlar</b>\n` +
-          `/tarama - Tarama başlat\n` +
-          `/guzergahlar - Güzergah listesi\n` +
-          `/durum - Bot durumu\n` +
-          `/yardim - Yardım menüsü\n\n` +
-          `<b>📊 Google Sheets</b>\n` +
-          `Sonuçlar otomatik olarak Google Sheets'e kaydedilir.\n\n` +
-          `<i>Telegram arayüzünü kullanmak için butona tıklayın:</i>`,
-          {
-            parse_mode: 'HTML',
-            reply_markup: {
-              inline_keyboard: [
-                [
-                  {
-                    text: '🚀 Tarama Başlat',
-                    web_app: { url: webAppUrl }
-                  }
-                ],
-                [
-                  {
-                    text: '📍 Güzergahları Yönet',
-                    web_app: { url: webAppUrl }
-                  }
-                ],
-                [
-                  { text: '📊 Google Sheets', url: `https://docs.google.com/spreadsheets/d/${process.env.SHEET_ID || 'your-sheet-id'}` },
-                  { text: '❓ Yardım', callback_data: 'help' }
-                ]
-              ],
-              resize_keyboard: true
-            }
-          }
-        );
+        // Taramayı başlat (arka planda)
+        startScan(targetDate, targetCity);
         
-        res.writeHead(200);
-        res.end('OK');
-        return;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ 
+          success: true, 
+          message: 'Tarama başlatıldı! Sonuçlar Telegram\'a bildirim olarak gelecek.' 
+        }));
+      } catch (error) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: error.message }));
       }
-
-      // /tarama komutu
-      if (messageText === '/tarama') {
-        await sendTelegramMessage(
-          chatId,
-          `🚀 <b>Tarama Başlatılıyor</b>\n\n` +
-          `Yarın için tüm aktif rotalar taranacak.\n` +
-          `Sonuçlar birkaç dakika içinde gelecek.`,
-          { parse_mode: 'HTML' }
-        );
-        await startScan('', '', chatId, userName);
-        res.writeHead(200);
-        res.end('OK');
-        return;
-      }
-
-      // /guzergahlar komutu
-      if (messageText === '/guzergahlar') {
-        try {
-          const routes = await readRoutesFromSheets();
-          const aktifRoutes = routes.filter(r => r.aktif);
-          const pasifRoutes = routes.filter(r => !r.aktif);
-          
-          let message = `📍 <b>Güzergah Listesi</b>\n\n`;
-          
-          if (aktifRoutes.length > 0) {
-            message += `<b>✅ Aktif Güzergahlar (${aktifRoutes.length})</b>\n`;
-            aktifRoutes.forEach(r => {
-              message += `• ${r.varis} (ID: ${r.varisId}) - ${r.referansFiyat} TL\n`;
-            });
-            message += `\n`;
-          }
-          
-          if (pasifRoutes.length > 0) {
-            message += `<b>❌ Pasif Güzergahlar (${pasifRoutes.length})</b>\n`;
-            pasifRoutes.forEach(r => {
-              message += `• ${r.varis} (ID: ${r.varisId}) - ${r.referansFiyat} TL\n`;
-            });
-          }
-          
-          if (routes.length === 0) {
-            message += `<i>Henüz güzergah eklenmemiş.</i>\n\n`;
-          }
-          
-          message += `\n<i>Güzergahları web arayüzünden yönetebilirsiniz.</i>`;
-          
-          const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
-          
-          await sendTelegramMessage(chatId, message, {
-            parse_mode: 'HTML',
-            reply_markup: {
-              inline_keyboard: [[
-                { text: '📍 Güzergahları Yönet', web_app: { url: webAppUrl } }
-              ]]
-            }
-          });
-        } catch (error) {
-          await sendTelegramMessage(
-            chatId,
-            `❌ Güzergahlar yüklenemedi: ${error.message}`
-          );
-        }
-        
-        res.writeHead(200);
-        res.end('OK');
-        return;
-      }
-
-      // /durum komutu
-      if (messageText === '/durum') {
-        try {
-          const routes = await readRoutesFromSheets();
-          const aktifCount = routes.filter(r => r.aktif).length;
-          const pasifCount = routes.filter(r => !r.aktif).length;
-          
-          const message = `📊 <b>Bot Durumu</b>\n\n` +
-            `✅ Aktif Güzergahlar: ${aktifCount}\n` +
-            `❌ Pasif Güzergahlar: ${pasifCount}\n` +
-            `📍 Toplam Güzergah: ${routes.length}\n\n` +
-            `🔄 Bot Durumu: Çalışıyor\n` +
-            `🌐 Web Arayüzü: Aktif\n` +
-            `📊 Google Sheets: Bağlı\n\n` +
-            `<i>Son güncelleme: ${new Date().toLocaleString('tr-TR')}</i>`;
-          
-          await sendTelegramMessage(chatId, message, { parse_mode: 'HTML' });
-        } catch (error) {
-          await sendTelegramMessage(
-            chatId,
-            `❌ Durum bilgisi alınamadı: ${error.message}`
-          );
-        }
-        
-        res.writeHead(200);
-        res.end('OK');
-        return;
-      }
-
-      // /yardim komutu
-      if (messageText === '/yardim') {
-        const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
-        
-        await sendTelegramMessage(
-          chatId,
-          `❓ <b>Yardım Menüsü</b>\n\n` +
-          `<b>📱 Komutlar:</b>\n` +
-          `/start - Ana menü\n` +
-          `/tarama - Hızlı tarama başlat\n` +
-          `/guzergahlar - Güzergah listesi\n` +
-          `/durum - Bot durumu\n` +
-          `/yardim - Bu menü\n\n` +
-          `<b>🎨 Web Arayüzü:</b>\n` +
-          `• <b>Tarama Tab:</b> Tarih ve şehir seçerek tarama\n` +
-          `• <b>Güzergahlar Tab:</b> Ekle/düzenle/sil\n\n` +
-          `<b>📊 Google Sheets:</b>\n` +
-          `• <b>Guzergahlar:</b> Taranacak rotalar\n` +
-          `• <b>Farkli_Fiyatlar:</b> Bulunan ucuz seferler\n` +
-          `• <b>Debug:</b> Tarama detayları\n\n` +
-          `<b>💡 İpucu:</b>\n` +
-          `Herhangi bir mesaj yazarak hızlı tarama başlatabilirsiniz!`,
-          {
-            parse_mode: 'HTML',
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: '🚀 Tarama Başlat', web_app: { url: webAppUrl } }],
-                [{ text: '📍 Güzergahlar', web_app: { url: webAppUrl } }],
-                [{ text: '🏠 Ana Menü', callback_data: 'start' }]
-              ]
-            }
-          }
-        );
-        
-        res.writeHead(200);
-        res.end('OK');
-        return;
-      }
-
-      // Hızlı tarama (mesaj ile)
-      await sendTelegramMessage(
-        chatId,
-        `🚀 Başlatan: ${userName} | ${chatId}\n\n` +
-        `Hızlı tarama başlatılıyor (yarın, tüm rotalar)...`
-      );
-
-      await startScan('', '', chatId, userName);
-
-      res.writeHead(200);
-      res.end('OK');
-
-    } catch (error) {
-      console.error('Webhook işleme hatası:', error);
-      res.writeHead(500);
-      res.end('Internal Server Error');
-    }
-    
+    });
     return;
   }
 
@@ -913,29 +336,60 @@ const server = http.createServer(async (req, res) => {
   res.end('Not Found');
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`\n========================================`);
-  console.log(`Telegram Bot Webhook Sunucusu Başladı`);
-  console.log(`========================================`);
-  console.log(`Port: ${PORT}`);
-  console.log(`Webhook URL: http://YOUR_VDS_IP:${PORT}/webhook`);
-  console.log(`Health Check: http://YOUR_VDS_IP:${PORT}/health`);
-  console.log(`========================================\n`);
+/**
+ * Tarayıcıyı aç
+ */
+function openBrowser(url) {
+  const platform = process.platform;
+  const command = platform === 'darwin' 
+    ? `open ${url}` 
+    : platform === 'win32' 
+    ? `start ${url}` 
+    : `xdg-open ${url}`;
+
+  exec(command, (error) => {
+    if (error) {
+      console.error('❌ Tarayıcı açılamadı:', error.message);
+      console.log(`🌐 Manuel olarak açın: ${url}`);
+    } else {
+      console.log(`🌐 Tarayıcı açıldı: ${url}`);
+    }
+  });
+}
+
+/**
+ * Server başlat
+ */
+server.listen(PORT, () => {
+  console.log('\n╔══════════════════════════════════════════════════╗');
+  console.log('║       Obilet Control Panel - Başlatıldı         ║');
+  console.log('╚══════════════════════════════════════════════════╝\n');
+  console.log(`✅ Server çalışıyor: http://localhost:${PORT}`);
+  console.log(`📊 Dashboard: http://localhost:${PORT}`);
+  console.log(`💾 Google Sheets ID: ${SHEET_ID || 'Tanımlı değil'}`);
+  console.log(`📱 Telegram Bildirimleri: ${TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID ? 'Aktif' : 'Devre dışı'}`);
+  console.log('\n───────────────────────────────────────────────────');
+  console.log('Durdurmak için: Ctrl+C\n');
+
+  // 2 saniye sonra tarayıcı aç
+  setTimeout(() => {
+    openBrowser(`http://localhost:${PORT}`);
+  }, 2000);
 });
 
 // Graceful shutdown
-const shutdown = () => {
-  console.log('\nSunucu kapatılıyor...');
+process.on('SIGINT', () => {
+  console.log('\n\n🛑 Server kapatılıyor...');
   server.close(() => {
-    console.log('Sunucu kapatıldı.');
+    console.log('✅ Server kapatıldı');
     process.exit(0);
   });
-  
-  setTimeout(() => {
-    console.error('Zorla kapatılıyor...');
-    process.exit(1);
-  }, 10000);
-};
+});
 
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+process.on('SIGTERM', () => {
+  console.log('\n\n🛑 Server kapatılıyor...');
+  server.close(() => {
+    console.log('✅ Server kapatıldı');
+    process.exit(0);
+  });
+});
