@@ -37,6 +37,10 @@ export async function fetchJourneys(page, originId, destinationId, dateStr) {
     const navigation = await page.goto(url, {
       waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS
     });
+    
+    // Cloudflare challenge için ekstra bekleme
+    await page.waitForTimeout(5000);
+    
     await checkResponse(navigation, "arama sayfasi", page);
     const cards = page.locator("#list li.journey");
     try {
