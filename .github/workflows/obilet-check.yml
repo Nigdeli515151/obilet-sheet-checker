@@ -58,7 +58,7 @@ jobs:
           OBILET_PROVIDER: 'browser'
           OBILET_WEB_ACCESS_ALLOWED: 'true'
           BROWSER_NAME: 'chromium'
-          HEADLESS: 'true'
+          HEADLESS: 'false'
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
