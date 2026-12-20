@@ -64,6 +64,8 @@ jobs:
           TRIGGER_CHAT_ID: ${{ github.event.inputs.trigger_chat_id }}
           TRIGGER_USER_LABEL: ${{ github.event.inputs.trigger_user_label }}
           VERIFY_ONLY: ${{ github.event.inputs.verify_only }}
+          RESUME: 'false'
+          VERIFY_ONLY: ${{ github.event.inputs.verify_only }}
         run: |
           if [[ "$VERIFY_ONLY" == "true" ]]; then
             node verify.js
