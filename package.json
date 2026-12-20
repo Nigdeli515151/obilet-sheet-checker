@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node index.js",
     "bot": "node telegram-bot.js",
+    "setup": "node setup-bot-commands.js",
     "test": "node --test check.test.js provider.test.js",
     "probe": "node probe.js"
   },

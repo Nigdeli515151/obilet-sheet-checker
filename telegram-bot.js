@@ -452,6 +452,100 @@ const server = http.createServer(async (req, res) => {
     try {
       const update = JSON.parse(body);
       
+      // Callback query (inline button tıklamaları)
+      if (update.callback_query) {
+        const callbackQuery = update.callback_query;
+        const chatId = callbackQuery.message.chat.id;
+        const data = callbackQuery.data;
+        const userName = callbackQuery.from.first_name || 'User';
+
+        // Callback'i acknowledge et
+        await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ callback_query_id: callbackQuery.id })
+        });
+
+        // "help" butonu
+        if (data === 'help') {
+          const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
+          
+          await sendTelegramMessage(
+            chatId,
+            `❓ <b>Yardım Menüsü</b>\n\n` +
+            `<b>📱 Komutlar:</b>\n` +
+            `/start - Ana menü\n` +
+            `/tarama - Hızlı tarama başlat\n` +
+            `/guzergahlar - Güzergah listesi\n` +
+            `/durum - Bot durumu\n` +
+            `/yardim - Bu menü\n\n` +
+            `<b>🎨 Web Arayüzü:</b>\n` +
+            `• <b>Tarama Tab:</b> Tarih ve şehir seçerek tarama\n` +
+            `• <b>Güzergahlar Tab:</b> Ekle/düzenle/sil\n\n` +
+            `<b>📊 Google Sheets:</b>\n` +
+            `• <b>Guzergahlar:</b> Taranacak rotalar\n` +
+            `• <b>Farkli_Fiyatlar:</b> Bulunan ucuz seferler\n` +
+            `• <b>Debug:</b> Tarama detayları\n\n` +
+            `<b>💡 İpucu:</b>\n` +
+            `Herhangi bir mesaj yazarak hızlı tarama başlatabilirsiniz!`,
+            {
+              parse_mode: 'HTML',
+              reply_markup: {
+                inline_keyboard: [
+                  [{ text: '🚀 Tarama Başlat', web_app: { url: webAppUrl } }],
+                  [{ text: '📍 Güzergahlar', web_app: { url: webAppUrl } }]
+                ]
+              }
+            }
+          );
+        }
+
+        // "start" butonu
+        if (data === 'start') {
+          const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
+          
+          await sendTelegramMessage(
+            chatId,
+            `🚌 <b>Obilet Fiyat Takip Botu</b>\n\n` +
+            `Merhaba ${userName}! 👋\n\n` +
+            `Bu bot Niğde çıkış/dönüş otobüs seferlerini tarar ve referans fiyatın altındaki seferleri bildirir.\n\n` +
+            `<b>📱 Kullanım Yöntemleri:</b>\n\n` +
+            `<b>1️⃣ Web Arayüzü (Önerilen)</b>\n` +
+            `Aşağıdaki butona tıklayarak modern web arayüzünü açın:\n` +
+            `• Tarih seçin\n` +
+            `• Şehir filtreleyin\n` +
+            `• Güzergahları yönetin\n\n` +
+            `<b>2️⃣ Hızlı Tarama</b>\n` +
+            `Herhangi bir mesaj yazın → Yarın için tüm rotalar taranır\n\n` +
+            `<b>3️⃣ Komutlar</b>\n` +
+            `/tarama - Tarama başlat\n` +
+            `/guzergahlar - Güzergah listesi\n` +
+            `/durum - Bot durumu\n` +
+            `/yardim - Yardım menüsü\n\n` +
+            `<b>📊 Google Sheets</b>\n` +
+            `Sonuçlar otomatik olarak Google Sheets'e kaydedilir.\n\n` +
+            `<i>Telegram arayüzünü kullanmak için butona tıklayın:</i>`,
+            {
+              parse_mode: 'HTML',
+              reply_markup: {
+                inline_keyboard: [
+                  [{ text: '🚀 Tarama Başlat', web_app: { url: webAppUrl } }],
+                  [{ text: '📍 Güzergahları Yönet', web_app: { url: webAppUrl } }],
+                  [
+                    { text: '📊 Google Sheets', url: `https://docs.google.com/spreadsheets/d/${process.env.SHEET_ID || 'your-sheet-id'}` },
+                    { text: '❓ Yardım', callback_data: 'help' }
+                  ]
+                ]
+              }
+            }
+          );
+        }
+
+        res.writeHead(200);
+        res.end('OK');
+        return;
+      }
+      
       // Mesaj kontrolü
       if (!update.message || !update.message.text) {
         res.writeHead(200);
@@ -473,19 +567,182 @@ const server = http.createServer(async (req, res) => {
         
         await sendTelegramMessage(
           chatId,
+          `🚌 <b>Obilet Fiyat Takip Botu</b>\n\n` +
           `Merhaba ${userName}! 👋\n\n` +
-          `Obilet tarama botuna hoş geldiniz.\n\n` +
-          `🎨 Web arayüzünü kullanmak için aşağıdaki butona tıklayın:\n` +
-          `${webAppUrl}\n\n` +
-          `Veya herhangi bir mesaj göndererek hızlı tarama başlatın (yarın için tüm rotalar).`,
+          `Bu bot Niğde çıkış/dönüş otobüs seferlerini tarar ve referans fiyatın altındaki seferleri bildirir.\n\n` +
+          `<b>📱 Kullanım Yöntemleri:</b>\n\n` +
+          `<b>1️⃣ Web Arayüzü (Önerilen)</b>\n` +
+          `Aşağıdaki butona tıklayarak modern web arayüzünü açın:\n` +
+          `• Tarih seçin\n` +
+          `• Şehir filtreleyin\n` +
+          `• Güzergahları yönetin\n\n` +
+          `<b>2️⃣ Hızlı Tarama</b>\n` +
+          `Herhangi bir mesaj yazın → Yarın için tüm rotalar taranır\n\n` +
+          `<b>3️⃣ Komutlar</b>\n` +
+          `/tarama - Tarama başlat\n` +
+          `/guzergahlar - Güzergah listesi\n` +
+          `/durum - Bot durumu\n` +
+          `/yardim - Yardım menüsü\n\n` +
+          `<b>📊 Google Sheets</b>\n` +
+          `Sonuçlar otomatik olarak Google Sheets'e kaydedilir.\n\n` +
+          `<i>Telegram arayüzünü kullanmak için butona tıklayın:</i>`,
           {
+            parse_mode: 'HTML',
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: '🚀 Tarama Başlat',
+                    web_app: { url: webAppUrl }
+                  }
+                ],
+                [
+                  {
+                    text: '📍 Güzergahları Yönet',
+                    web_app: { url: webAppUrl }
+                  }
+                ],
+                [
+                  { text: '📊 Google Sheets', url: `https://docs.google.com/spreadsheets/d/${process.env.SHEET_ID || 'your-sheet-id'}` },
+                  { text: '❓ Yardım', callback_data: 'help' }
+                ]
+              ],
+              resize_keyboard: true
+            }
+          }
+        );
+        
+        res.writeHead(200);
+        res.end('OK');
+        return;
+      }
+
+      // /tarama komutu
+      if (messageText === '/tarama') {
+        await sendTelegramMessage(
+          chatId,
+          `🚀 <b>Tarama Başlatılıyor</b>\n\n` +
+          `Yarın için tüm aktif rotalar taranacak.\n` +
+          `Sonuçlar birkaç dakika içinde gelecek.`,
+          { parse_mode: 'HTML' }
+        );
+        await startScan('', '', chatId, userName);
+        res.writeHead(200);
+        res.end('OK');
+        return;
+      }
+
+      // /guzergahlar komutu
+      if (messageText === '/guzergahlar') {
+        try {
+          const routes = await readRoutesFromSheets();
+          const aktifRoutes = routes.filter(r => r.aktif);
+          const pasifRoutes = routes.filter(r => !r.aktif);
+          
+          let message = `📍 <b>Güzergah Listesi</b>\n\n`;
+          
+          if (aktifRoutes.length > 0) {
+            message += `<b>✅ Aktif Güzergahlar (${aktifRoutes.length})</b>\n`;
+            aktifRoutes.forEach(r => {
+              message += `• ${r.varis} (ID: ${r.varisId}) - ${r.referansFiyat} TL\n`;
+            });
+            message += `\n`;
+          }
+          
+          if (pasifRoutes.length > 0) {
+            message += `<b>❌ Pasif Güzergahlar (${pasifRoutes.length})</b>\n`;
+            pasifRoutes.forEach(r => {
+              message += `• ${r.varis} (ID: ${r.varisId}) - ${r.referansFiyat} TL\n`;
+            });
+          }
+          
+          if (routes.length === 0) {
+            message += `<i>Henüz güzergah eklenmemiş.</i>\n\n`;
+          }
+          
+          message += `\n<i>Güzergahları web arayüzünden yönetebilirsiniz.</i>`;
+          
+          const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
+          
+          await sendTelegramMessage(chatId, message, {
+            parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [[
-                {
-                  text: '🚀 Tarama Başlat',
-                  web_app: { url: webAppUrl }
-                }
+                { text: '📍 Güzergahları Yönet', web_app: { url: webAppUrl } }
               ]]
+            }
+          });
+        } catch (error) {
+          await sendTelegramMessage(
+            chatId,
+            `❌ Güzergahlar yüklenemedi: ${error.message}`
+          );
+        }
+        
+        res.writeHead(200);
+        res.end('OK');
+        return;
+      }
+
+      // /durum komutu
+      if (messageText === '/durum') {
+        try {
+          const routes = await readRoutesFromSheets();
+          const aktifCount = routes.filter(r => r.aktif).length;
+          const pasifCount = routes.filter(r => !r.aktif).length;
+          
+          const message = `📊 <b>Bot Durumu</b>\n\n` +
+            `✅ Aktif Güzergahlar: ${aktifCount}\n` +
+            `❌ Pasif Güzergahlar: ${pasifCount}\n` +
+            `📍 Toplam Güzergah: ${routes.length}\n\n` +
+            `🔄 Bot Durumu: Çalışıyor\n` +
+            `🌐 Web Arayüzü: Aktif\n` +
+            `📊 Google Sheets: Bağlı\n\n` +
+            `<i>Son güncelleme: ${new Date().toLocaleString('tr-TR')}</i>`;
+          
+          await sendTelegramMessage(chatId, message, { parse_mode: 'HTML' });
+        } catch (error) {
+          await sendTelegramMessage(
+            chatId,
+            `❌ Durum bilgisi alınamadı: ${error.message}`
+          );
+        }
+        
+        res.writeHead(200);
+        res.end('OK');
+        return;
+      }
+
+      // /yardim komutu
+      if (messageText === '/yardim') {
+        const webAppUrl = `https://YOUR_DOMAIN_OR_IP:${PORT}`;
+        
+        await sendTelegramMessage(
+          chatId,
+          `❓ <b>Yardım Menüsü</b>\n\n` +
+          `<b>📱 Komutlar:</b>\n` +
+          `/start - Ana menü\n` +
+          `/tarama - Hızlı tarama başlat\n` +
+          `/guzergahlar - Güzergah listesi\n` +
+          `/durum - Bot durumu\n` +
+          `/yardim - Bu menü\n\n` +
+          `<b>🎨 Web Arayüzü:</b>\n` +
+          `• <b>Tarama Tab:</b> Tarih ve şehir seçerek tarama\n` +
+          `• <b>Güzergahlar Tab:</b> Ekle/düzenle/sil\n\n` +
+          `<b>📊 Google Sheets:</b>\n` +
+          `• <b>Guzergahlar:</b> Taranacak rotalar\n` +
+          `• <b>Farkli_Fiyatlar:</b> Bulunan ucuz seferler\n` +
+          `• <b>Debug:</b> Tarama detayları\n\n` +
+          `<b>💡 İpucu:</b>\n` +
+          `Herhangi bir mesaj yazarak hızlı tarama başlatabilirsiniz!`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: '🚀 Tarama Başlat', web_app: { url: webAppUrl } }],
+                [{ text: '📍 Güzergahlar', web_app: { url: webAppUrl } }],
+                [{ text: '🏠 Ana Menü', callback_data: 'start' }]
+              ]
             }
           }
         );
