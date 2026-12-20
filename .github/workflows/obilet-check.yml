@@ -55,6 +55,10 @@ jobs:
       - name: Fiyat kontrolu calistir
         env:
           GITHUB_ACTIONS: 'true'
+          OBILET_PROVIDER: 'browser'
+          OBILET_WEB_ACCESS_ALLOWED: 'true'
+          BROWSER_NAME: 'chromium'
+          HEADLESS: 'true'
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
