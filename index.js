@@ -391,7 +391,15 @@ async function main() {
       if (record) {
         reused++;
       } else {
-        const raw = await remoteJourneys(originId, destinationId, tarih);
+        // GitHub Actions: Lokal provider kullan, Render'a gitme
+        let raw;
+        if (process.env.GITHUB_ACTIONS === "true") {
+          const { createProvider } = await import("./obilet.js");
+          const provider = createProvider();
+          raw = await provider.read(originId, destinationId, tarih);
+        } else {
+          raw = await remoteJourneys(originId, destinationId, tarih);
+        }
         const normalized = normalizeJourneys(raw);
         record = {
           time: getNowTR(), count: normalized.length,
