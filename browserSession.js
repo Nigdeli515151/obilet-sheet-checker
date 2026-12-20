@@ -181,6 +181,19 @@ export function browserSession(
           ignoreHTTPSErrors: false,
           acceptDownloads: false,
           timeout: config.timeout,
+          // Patchright stealth - Cloudflare bypass
+          args: [
+            '--disable-blink-features=AutomationControlled',
+            '--disable-features=IsolateOrigins,site-per-process',
+            '--disable-site-isolation-trials',
+            '--no-first-run',
+            '--no-service-autorun',
+            '--password-store=basic',
+            '--use-mock-keychain',
+            '--disable-dev-shm-usage',
+            '--disable-accelerated-2d-canvas',
+            '--disable-gpu'
+          ],
           ...(config.proxy
             ? { proxy: config.proxy }
             : {})
